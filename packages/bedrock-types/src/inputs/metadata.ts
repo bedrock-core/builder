@@ -154,8 +154,7 @@ export async function readSampleEntries(
 }
 
 /** Read only schema JSON from a verified Mojang release archive. */
-export async function metadataSchemas(source: MetadataSource, cache: string, supplied?: string): Promise<Map<string, unknown>> {
-  const file = await sampleArchive(source, cache, supplied);
+export async function metadataSchemas(file: string): Promise<Map<string, unknown>> {
   const prefix = 'metadata/json_schemas/';
   const result = new Map<string, unknown>();
 

@@ -1,8 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { access, readFile, unlink, writeFile } from 'node:fs/promises';
+import { access, mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { normalizeLootTables } from '../src/fixes/loot.ts';
 import { generateTypes } from '../src/generate.ts';
+import type { LootInputs } from '../src/inputs/loot.ts';
 import { fixture } from './fixtures.ts';
 
 test('builds semantic document names offline, shares concurrent preparation and repairs its distribution', async (t) => {
@@ -47,6 +49,29 @@ test('a failed schema build preserves the last successful declarations', async (
   await assert.rejects(generateTypes(options), /Requested schema category was not compiled/);
   assert.equal(await readFile(file, 'utf8'), previous);
   await assert.rejects(generateTypes({ ...options, categories: ['unknown/document'] }), /public type names/);
+});
+
+test('new loot API classes and fields require an authored JSON mapping', async (t) => {
+  const { schemaRoot } = await fixture(t);
+  const directory = path.join(schemaRoot, 'schemas/bp/loot_tables');
+
+  await mkdir(directory, { recursive: true });
+
+  for (const kind of ['function', 'condition', 'entry', 'pool']) {
+    const properties = kind === 'function' ? { data: {}, damage: {}, levels: {} } : {};
+
+    await writeFile(path.join(directory, 'loot_loot_' + kind + '.schema.json'), JSON.stringify({ properties }));
+  }
+
+  const inputs: LootInputs = { samples: { condition: new Map(), function: new Map() }, bindings: { condition: [], function: [] }, equipmentSlots: [] };
+  const binding = { name: 'NewLootFunction', base_types: [], properties: [{ name: 'newField', type: { name: 'string' } }] };
+
+  inputs.bindings.function.push(binding);
+  await assert.rejects(normalizeLootTables(schemaRoot, inputs), /authored loot ID for Script API class NewLootFunction/);
+  binding.name = 'SetItemNameFunction';
+  await assert.rejects(normalizeLootTables(schemaRoot, inputs), /authored field for SetItemNameFunction\.newField/);
+  binding.properties[0] = { name: 'name', type: { name: 'NewNativeObject' } };
+  await assert.rejects(normalizeLootTables(schemaRoot, inputs), /Missing authored shape for SetItemNameFunction\.name/);
 });
 
 test('default generation limits its catalog to supported public domains', async (t) => {

@@ -4,7 +4,8 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { exists, files, hash, safe } from './files.ts';
 import { authoredDocuments, categoryKey, documentAliases, documents } from './layout.ts';
-import { metadataSchemas, type MetadataSource } from './inputs/metadata.ts';
+import { metadataSchemas, sampleArchive, type MetadataSource } from './inputs/metadata.ts';
+import { readLootInputs } from './inputs/loot.ts';
 import { normalizeBehaviorEntities, normalizeEntities } from './fixes/entities.ts';
 import { normalizeGeometry } from './fixes/geometry.ts';
 import { normalizeBlockTextures, normalizeFlipbooks, normalizeTextureAtlases, normalizeTextureList, normalizeTextureSets } from './fixes/textures.ts';
@@ -13,7 +14,7 @@ import { normalizeFeatureRules, normalizeScatterFeature } from './fixes/features
 import { normalizeColorGrading } from './fixes/color-grading.ts';
 import { normalizeSpawnRules } from './fixes/spawn-rules.ts';
 import { emitFilterValues, normalizeEntityFilters } from './fixes/filters.ts';
-import { normalizeLootTables } from './fixes/loot.ts';
+import { emitLootTypes, normalizeLootTables } from './fixes/loot.ts';
 import { normalizeFogs } from './fixes/fogs.ts';
 import { normalizeLighting } from './fixes/lighting.ts';
 import { prepareNativeSchemas } from './schema/native.ts';
@@ -87,14 +88,15 @@ export async function generateTypes(options: GenerateOptions): Promise<GenerateR
   const blocks = categories.includes('bp/blocks') || categories.includes('assets/block-components');
   const biomes = categories.includes('bp/biomes');
   const native = blocks || biomes || categories.includes('rp/biomes');
-  const metadata = native ? options.metadata : undefined;
+  const loot = categories.includes('bp/loot_tables');
+  const metadata = native || loot ? options.metadata : undefined;
 
   if (!categories.length || categories.some(key => !Object.hasOwn(documents, key))) {
     throw new Error('Requested schema categories must have public type names');
   }
 
   if (
-    native
+    (native || loot)
     && (!metadata
       || !/^[a-f0-9]{64}$/.test(metadata.sha256)
       || !metadata.url.startsWith('https://github.com/Mojang/bedrock-samples/releases/download/')
@@ -112,7 +114,7 @@ export async function generateTypes(options: GenerateOptions): Promise<GenerateR
       metadata,
       categories,
       implementation: Object.fromEntries(Object.entries(implementation).filter(([name]) =>
-        /^(fixes\/|schema\/|inputs\/metadata\.ts$|(emit|files|generate|layout)\.ts$)/.test(name))),
+        /^(fixes\/|schema\/|inputs\/(loot|metadata)\.ts$|(emit|files|generate|layout|releases)\.ts$)/.test(name))),
       authored: (await exists(authored)) ? await files(authored) : {},
     }),
   );
@@ -234,8 +236,11 @@ export async function generateTypes(options: GenerateOptions): Promise<GenerateR
       await normalizeFeatureRules(source);
     }
 
-    if (categories.includes('bp/loot_tables')) {
-      await normalizeLootTables(source);
+    const archive = metadata && await sampleArchive(metadata, cache, options.archiveFile);
+    const lootInputs = loot && archive ? await readLootInputs(archive) : undefined;
+
+    if (lootInputs) {
+      await normalizeLootTables(source, lootInputs);
     }
 
     await normalizeComponentRegistries(source, categories);
@@ -244,9 +249,9 @@ export async function generateTypes(options: GenerateOptions): Promise<GenerateR
       await normalizeEntityFilters(path.join(source, 'schemas/bp/entities'));
     }
 
-    if (metadata) {
+    if (native && metadata && archive) {
       const directory = path.join(workspace, 'metadata');
-      const schemas = await metadataSchemas(metadata, cache, options.archiveFile);
+      const schemas = await metadataSchemas(archive);
 
       for (const [name, schema] of schemas) {
         const file = path.join(directory, name);
@@ -277,6 +282,10 @@ export async function generateTypes(options: GenerateOptions): Promise<GenerateR
       ...await compileCatalog({ source, output: candidate, categories: generated, log }),
       ...supplemental,
     ].sort((left, right) => left.file.localeCompare(right.file));
+
+    if (lootInputs) {
+      await emitLootTypes(candidate, lootInputs.equipmentSlots);
+    }
 
     await emitEntryPoints(candidate, compiled, authored);
     await emitFilterValues(source, candidate);

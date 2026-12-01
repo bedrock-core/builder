@@ -61,6 +61,231 @@ test('standalone API bundles TS, JS and JSON without the runner', async (t) => {
     true,
   );
 });
+test('bundles pack-local loot data from JSON and Generator templates', async (t) => {
+  const { root, configPath } = await fixture(t);
+  const pack = path.join(root, 'packs/BP');
+  const predicate = path.join(pack, 'loot_tables/predicates/hunter.json');
+  const generated = path.join(pack, 'loot_tables/modifiers/zombie.ts');
+  const native = path.join(pack, 'loot_tables/entities/vanilla.json');
+  const mixed = path.join(pack, 'loot_tables/arbitrary/nested/reward.json');
+  const chest = path.join(pack, 'loot_tables/chests/vault.json');
+  const named = path.join(pack, 'loot_tables/rewards/named.json');
+  const runtime = path.join(root, 'node_modules/@bedrock-core/server-runtime');
+
+  for (const file of [predicate, generated, native, mixed, chest, named, path.join(runtime, 'index.js')]) {
+    await mkdir(path.dirname(file), { recursive: true });
+  }
+
+  await writeFile(generated, 'export default { id: "fixture:zombie", target: { source: "entity_death", entity: "minecraft:zombie" }, pools: [] };');
+  const nativeEgg = JSON.stringify({ pools: [{ rolls: 1, conditions: [{ condition: 'has_variant', value: 3 }],
+    entries: [{ type: 'item', name: 'minecraft:pig_spawn_egg', functions: [{ function: 'set_actor_id' }] }] }] });
+
+  await writeFile(native, nativeEgg);
+  const conditions = [{ condition: 'minecraft:killed_by_player_or_pets' }];
+  const enchant = { function: 'specific_enchants', enchants: [{ id: 'sharpness', level: 2 }] };
+  const step = { function: 'fixture:inscribe', label: 'Captain' };
+  const original = { type: 'item', name: 'minecraft:book', functions: [{ function: 'set_lore', lore: ['Guild'] }] };
+  const chestTable = { pools: [{ rolls: 1, entries: [original] }] };
+  const reward = { pools: [{ rolls: 1, conditions, entries: [{ type: 'item', name: 'minecraft:iron_sword', functions: [enchant, step] }, original] }] };
+
+  await writeFile(chest, JSON.stringify(chestTable));
+  await writeFile(named, JSON.stringify({ id: 'fixture:treasure', ...chestTable }));
+  await writeFile(mixed, JSON.stringify(reward));
+  await writeFile(path.join(pack, 'manifest.json'), JSON.stringify({ ...manifestFor('script', 'scripts/main.ts'), namespace: 'fixture' }));
+  await writeFile(path.join(runtime, 'package.json'), JSON.stringify({ type: 'module', exports: {
+    '.': './index.js', './loot/publish': './index.js', './loot/support.json': './support.json',
+  } }));
+  await writeFile(path.join(runtime, 'support.json'), JSON.stringify({
+    conditions: { match_tool: {}, random_chance: { chance: true } }, functions: { set_lore: { lore: true } },
+    componentTargets: { this: 'entity', attacker: 'entity', block: 'block', tool: 'item', item: 'item' },
+    entityConditions: { is_baby: {} }, nativeItemConditions: { random_chance: true, random_difficulty_chance: true },
+    nativeItemFunctions: { specific_enchants: {}, set_actor_id: { id: 'string' }, fill_container: { loot_table: 'string' } },
+    equipmentSlots: { 'slot.armor.head': true },
+  }));
+  await writeFile(path.join(runtime, 'index.js'), `const packs = new Map();
+    export function registerGeneratedPackLoot(namespace, serialized) { packs.set(namespace, JSON.parse(serialized)); }
+    export const core = { register: ({ manifest }) => packs.get(manifest.namespace) };`);
+  await writeFile(path.join(pack, 'scripts/main.ts'), `import { core } from '@bedrock-core/server-runtime';
+    import manifest from '../manifest.json';
+    export const data = core.register({ manifest });`);
+
+  for (const tag of ['hunter', 'veteran']) {
+    const document = { id: 'fixture:hunter', conditions: [{ condition: 'core:killer_has_tag', tag }] };
+
+    await writeFile(predicate, JSON.stringify(document));
+    const result = await runBuild({ configPath, logger: {} });
+    const output = result.outputPaths.behaviorPack;
+    const script = await readFile(path.join(output, 'scripts/main.js'));
+    const { data } = await import(`data:text/javascript;base64,${script.toString('base64')}`);
+
+    assert.deepEqual(data.predicates, [document]);
+    assert.equal(data.modifiers[0].id, 'fixture:zombie');
+    assert.equal(await readFile(path.join(output, 'loot_tables/entities/vanilla.json'), 'utf8'), nativeEgg);
+    const projection = JSON.parse(await readFile(path.join(output, 'loot_tables/arbitrary/nested/reward.json'), 'utf8'));
+    const table = data.tables.find(table => table.id === 'fixture:arbitrary/nested/reward');
+
+    assert.deepEqual(projection.pools[0].conditions, [{ condition: 'killed_by_player_or_pets' }]);
+    assert.deepEqual(projection.pools[0].entries[0].functions, [{ function: 'set_lore', lore: ['§0@bedrock-core/loot/' + table.steps[0].key] }, enchant]);
+    assert.deepEqual(table.steps[0].functions, [step]);
+    assert.equal(table.steps.length, 1);
+    assert.deepEqual(projection.pools[0].entries[1], original);
+    assert.equal(await readFile(path.join(output, 'loot_tables/chests/vault.json'), 'utf8'), JSON.stringify(chestTable));
+    assert.deepEqual(JSON.parse(await readFile(path.join(output, 'loot_tables/rewards/named.json'), 'utf8')), chestTable);
+    assert.deepEqual(data.tables.find(table => table.id === 'fixture:treasure').steps, []);
+    assert.deepEqual(JSON.parse(await readFile(mixed, 'utf8')), reward);
+    await assert.rejects(readFile(path.join(output, 'loot_tables/predicates/hunter.json')), { code: 'ENOENT' });
+    await assert.rejects(readFile(path.join(output, 'loot_tables/modifiers/zombie.json')), { code: 'ENOENT' });
+  }
+
+  const mining = path.join(pack, 'loot_tables/modifiers/mining.json');
+  const toolCondition = { 'condition': 'match_tool', 'item': 'minecraft:iron_pickaxe', 'minecraft:match_tool_filter_any': ['minecraft:is_pickaxe'] };
+  const modifier = { id: 'fixture:mining', target: { source: 'block_break', block: 'minecraft:stone' },
+    conditions: [{ condition: 'core:not', term: toolCondition }], pools: [{ entries: [{
+      type: 'item', name: 'minecraft:iron_sword', functions: [{ ...enchant, conditions: [{ condition: 'minecraft:random_chance', chance: 0.5 }] }],
+    }] }] };
+
+  const gear = { id: 'fixture:gear', target: { source: 'entity_equipment', entity: 'minecraft:zombie', slot: 'slot.armor.head' }, table: 'fixture:treasure' };
+  const equipmentFile = path.join(pack, 'loot_tables/modifiers/equipment.json');
+  const parentPath = path.join(pack, 'loot_tables/rewards/parent.json');
+
+  const manifestPath = path.join(pack, 'manifest.json');
+  const localManifest = JSON.parse(await readFile(manifestPath, 'utf8'));
+  const relics = { namespace: 'relics', uuid: '709c17ee-648d-41d6-8836-1f4373c50511', version: '1.0.0' };
+
+  const difficulty = { condition: 'minecraft:random_difficulty_chance', default_chance: 0, hard: 1 };
+  const baby = { condition: 'is_baby' };
+  const actor = { function: 'set_actor_id', id: 'minecraft:sheep' };
+  const contents = { function: 'fill_container', loot_table: 'loot_tables/rewards/named.json', conditions: [difficulty] };
+  const lore = { function: 'set_lore', lore: ['Reward'] };
+  const nursery = { id: 'fixture:nursery', target: { source: 'entity_death', entity: 'fixture:mob' },
+    conditions: [{ condition: 'core:any_of', terms: [baby] }], pools: [{ entries: [
+      { type: 'item', name: 'minecraft:pig_spawn_egg', functions: [actor, { ...lore, conditions: [baby] }] },
+      { type: 'item', name: 'minecraft:chest', functions: [contents] },
+      { type: 'item', name: 'minecraft:paper', functions: [{ ...lore, conditions: [difficulty] }] },
+    ] }] };
+  const nurseryFile = path.join(pack, 'loot_tables/modifiers/nursery.json');
+
+  for (const [fn, error] of [
+    [{ function: 'set_actor_id' }, /set_actor_id.*explicit 'id'/],
+    [{ ...actor, id: ' ' }, /set_actor_id.*explicit 'id'/],
+    [{ function: 'fill_container' }, /fill_container.*explicit 'loot_table'/],
+    [{ ...actor, conditions: [{ condition: 'has_variant', value: 3 }] }, /require the original loot context/],
+  ]) {
+    const invalid = { ...nursery, pools: [{ entries: [{ type: 'item', name: 'minecraft:pig_spawn_egg', functions: [fn] }] }] };
+
+    await writeFile(nurseryFile, JSON.stringify(invalid));
+    await assert.rejects(runBuild({ configPath, logger: {} }), error);
+  }
+
+  await writeFile(nurseryFile, JSON.stringify({ ...nursery, target: modifier.target }));
+  await assert.rejects(runBuild({ configPath, logger: {} }), /nursery.json.*is_baby.*original mob/);
+  await writeFile(nurseryFile, JSON.stringify(nursery));
+
+  const component = (target, component) => ({ condition: 'core:has_component', target, component });
+  const charged = { source: 'block_break', block: { has_component: 'other:charged' } };
+  const sdk = path.join(root, 'node_modules/@minecraft/server');
+
+  await mkdir(sdk, { recursive: true });
+  await writeFile(path.join(sdk, 'index.d.ts'), [
+    'export enum EntityComponentTypes { Health = "minecraft:health" }',
+    'export enum BlockComponentTypes { Inventory = "minecraft:inventory" }',
+    'export enum ItemComponentTypes { Durability = "minecraft:durability" }',
+  ].join('\n'));
+  await writeFile(mining, JSON.stringify({ ...modifier, target: charged, conditions: [component('this', 'minecraft:health')],
+    pools: [{ entries: [{ type: 'item', name: 'minecraft:stick', functions: [
+      { ...lore, conditions: [{ condition: 'core:not', term: component('item', 'other:mark') }] },
+    ] }] }] }));
+  await runBuild({ configPath, logger: {} });
+
+  for (const [changes, error] of [
+    [{ conditions: [{ condition: 'core:not', term: component('this', 'minecraft:damage_sensor') }] }, /mining.json.*does not expose entity component/],
+    [{ conditions: [component('tool', 'minecraft:health')] }, /mining.json.*does not expose item component/],
+    [{ conditions: [component('item', 'other:mark')] }, /mining.json.*requires an item function/],
+    [{ target: { source: 'block_break', block: { has_component: 'other:charged', ignored: true } } }, /mining.json.*target.block/],
+  ]) {
+    await writeFile(mining, JSON.stringify({ ...modifier, ...changes }));
+    await assert.rejects(runBuild({ configPath, logger: {} }), error);
+  }
+
+  await writeFile(mining, JSON.stringify({ ...modifier, conditions: [{ condition: 'core:not', term: { condition: 'relics:qualified' } }] }));
+  await assert.rejects(runBuild({ configPath, logger: {} }), /mining.json.*relics:qualified.*manifest dependencies of 'fixture'/);
+  await writeFile(manifestPath, JSON.stringify({ ...localManifest, optionalDependencies: [relics] }));
+  await writeFile(mining, JSON.stringify({ ...modifier, conditions: [], pools: [{ rolls: 1, entries: [
+    { type: 'item', name: 'minecraft:emerald', functions: [{ function: 'relics:stamp' }] },
+  ] }] }));
+  await assert.rejects(runBuild({ configPath, logger: {} }), /mining.json.*relics:stamp.*manifest dependencies of 'fixture'/);
+  const filtered = { function: 'core:filtered', item_filter: { item: 'minecraft:emerald' }, on_pass: [
+    { function: 'core:filtered', item_filter: {}, on_fail: { function: 'relics:stamp' } },
+  ] };
+
+  await writeFile(mining, JSON.stringify({ ...modifier, conditions: [], pools: [{ entries: [
+    { type: 'item', name: 'minecraft:emerald', functions: [filtered] },
+  ] }] }));
+  await assert.rejects(runBuild({ configPath, logger: {} }), /mining.json.*relics:stamp.*manifest dependencies of 'fixture'/);
+  await writeFile(manifestPath, JSON.stringify({ ...localManifest, dependencies: [...(localManifest.dependencies ?? []), relics] }));
+  await runBuild({ configPath, logger: {} });
+  await writeFile(manifestPath, JSON.stringify(localManifest));
+  await writeFile(mining, JSON.stringify(modifier));
+  await writeFile(equipmentFile, JSON.stringify({ ...gear, pools: [] }));
+  await assert.rejects(runBuild({ configPath, logger: {} }), /equipment.json.*native gear table/);
+  await writeFile(equipmentFile, JSON.stringify(gear));
+  await writeFile(parentPath, JSON.stringify({ pools: [{ rolls: 1, entries: [{ type: 'loot_table', name: 'loot_tables/rewards/named.json' }] }] }));
+  await writeFile(mining, JSON.stringify({ ...modifier, target: { source: 'container_open', table: 'fixture:treasure' } }));
+  await assert.rejects(runBuild({ configPath, logger: {} }), /mining.json.*unsupported loot source 'container_open'/);
+  await writeFile(mining, JSON.stringify({ ...modifier, modify_drops: [] }));
+  await assert.rejects(runBuild({ configPath, logger: {} }), /mining.json.*block_break supports bonus pools only/);
+  await writeFile(mining, JSON.stringify(modifier));
+  const built = await runBuild({ configPath, logger: {} });
+  const script = await readFile(path.join(built.outputPaths.behaviorPack, 'scripts/main.js'));
+  const { data } = await import(`data:text/javascript;base64,${script.toString('base64')}`);
+
+  assert.deepEqual(data.modifiers.find(rule => rule.id === modifier.id).conditions, modifier.conditions);
+  const bonusEntry = data.modifiers.find(rule => rule.id === modifier.id).pools[0].entries[0];
+  const bonusTable = data.tables.find(table => table.id === bonusEntry.name);
+  const bonus = JSON.parse(await readFile(path.join(built.outputPaths.behaviorPack, 'loot_tables', bonusTable.path + '.json'), 'utf8'));
+
+  assert.deepEqual(bonus.pools[0].entries[0].functions[0].conditions, [{ condition: 'random_chance', chance: 0.5 }]);
+  assert.deepEqual(data.modifiers.find(rule => rule.id === gear.id), gear);
+  const generatedEntries = data.modifiers.find(rule => rule.id === nursery.id).pools[0].entries;
+  const nativeFunctions = [];
+
+  for (const entry of generatedEntries) {
+    const table = data.tables.find(table => table.id === entry.name);
+    const document = JSON.parse(await readFile(path.join(built.outputPaths.behaviorPack, 'loot_tables', table.path + '.json'), 'utf8'));
+
+    nativeFunctions.push(document.pools[0].entries[0].functions);
+  }
+
+  const nativeDifficulty = { ...difficulty, condition: 'random_difficulty_chance' };
+
+  assert.deepEqual(nativeFunctions, [[actor], [{ ...contents, conditions: [nativeDifficulty] }], [{ ...lore, conditions: [nativeDifficulty] }]]);
+  assert.deepEqual(generatedEntries[0].functions, [{ ...lore, conditions: [baby] }]);
+  assert.deepEqual(data.tables.find(table => table.id === 'fixture:rewards/parent').includes, ['rewards/named']);
+
+  const itemModifier = path.join(pack, 'loot_tables/item_modifiers/smelt.json');
+
+  await mkdir(path.dirname(itemModifier), { recursive: true });
+  await writeFile(itemModifier, JSON.stringify({ id: 'fixture:smelt', functions: [{ function: 'minecraft:furnace_smelt' }] }));
+  await assert.rejects(runBuild({ configPath, logger: {} }), /smelt.json.*furnace_smelt.*original Bedrock roll/);
+  await writeFile(itemModifier, JSON.stringify({ id: 'fixture:smelt', functions: [
+    { function: 'core:filtered', item_filter: {}, on_fail: { function: 'minecraft:furnace_smelt' } },
+  ] }));
+  await assert.rejects(runBuild({ configPath, logger: {} }), /smelt.json.*furnace_smelt.*original Bedrock roll/);
+  await writeFile(itemModifier, JSON.stringify({ id: 'fixture:smelt', functions: [{ function: 'minecraft:set_lore' }] }));
+  await assert.rejects(runBuild({ configPath, logger: {} }), /set_lore.*requires 'lore'/);
+  await writeFile(itemModifier, JSON.stringify({ id: 'fixture:smelt', functions: [{ function: 'minecraft:set_lore', lore: ['hot'] }] }));
+  await writeFile(equipmentFile, JSON.stringify({ ...gear, target: { ...gear.target, slot: 'slot.armor.body' } }));
+  await assert.rejects(runBuild({ configPath, logger: {} }), /equipment.json.*equipment slot/);
+  await writeFile(equipmentFile, JSON.stringify(gear));
+  await writeFile(predicate, JSON.stringify({ id: 'fixture:hunter', conditions: [{ condition: 'core:not', term: { condition: 'killed_by_player_or_pets' } }] }));
+  await assert.rejects(runBuild({ configPath, logger: {} }), /hunter.json.*killed_by_player_or_pets.*original Bedrock roll/);
+  await writeFile(predicate, JSON.stringify({ id: 'fixture:hunter', conditions: [{ condition: 'fixture:rank', terms: ['opaque payload'] }] }));
+
+  reward.pools[0].entries[0].functions = [step, enchant];
+  await writeFile(mixed, JSON.stringify(reward));
+  await assert.rejects(runBuild({ configPath, logger: {} }), /reward.json.*specific_enchants.*before the first Core function/);
+});
+
 test('exported source maps retain authored and external source paths on cold and cached builds', async (t) => {
   const { root, configPath } = await fixture(t);
   const external = await realpath(await mkdtemp(path.join(tmpdir(), 'builder-map-dependency-')));
