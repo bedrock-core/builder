@@ -113,8 +113,10 @@ for (const preset of ['script', 'resource']) {
     } else {
       assert.equal((await JSON.parse(await readFile(path.join(result.outputPaths.resourcePack, 'manifest.json'), 'utf8'))).metadata.product_type, undefined);
       const packTexts = path.join(result.outputPaths.resourcePack, 'texts');
+
       assert.deepEqual(JSON.parse(await readFile(path.join(packTexts, 'languages.json'), 'utf8')), ['en_US']);
       const lang = await readFile(path.join(packTexts, 'en_US.lang'), 'utf8');
+
       assert.match(lang, /^pack\.name=Human Name\r?$/m);
       assert.match(lang, /^pack\.description=Quoted /m);
       assert.equal(pkg.scripts['test:mc'], undefined);
@@ -257,9 +259,11 @@ test('builder selects and bundles the scaffold normal and GameTest manifest entr
   assert.doesNotMatch(normalScript, /@minecraft\/server-gametest/);
   await assert.rejects(access(path.join(normalPack, 'manifest.test.json')));
   const packTexts = path.join(normalPack, 'texts');
+
   assert.deepEqual(JSON.parse(await readFile(path.join(packTexts, 'languages.json'), 'utf8')), ['en_US']);
   const behaviorLang = await readFile(path.join(packTexts, 'en_US.lang'), 'utf8');
   const resourceLang = await readFile(path.join(normal.outputPaths.resourcePack, 'texts/en_US.lang'), 'utf8');
+
   assert.match(behaviorLang, /^pack\.name=Starter Name\r?$/m);
   assert.match(resourceLang, /^stable_identity\.example\.greeting=Hello /m);
 

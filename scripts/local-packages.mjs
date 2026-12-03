@@ -263,6 +263,7 @@ export async function verifyInstalledSnapshot(receipt, consumer) {
 
   assert.equal(receipt.schemaVersion, 1);
   assert.equal(receipt.kind, 'local-package-snapshot');
+  const modules = await realpath(path.join(consumer, 'node_modules'));
 
   for (const pkg of receipt.packages) {
     const bytes = await readFile(pkg.file);
@@ -280,9 +281,9 @@ export async function verifyInstalledSnapshot(receipt, consumer) {
 
     assert.equal(response.status, 200);
     assert.equal(integrity(Buffer.from(await response.arrayBuffer())), pkg.integrity, 'Registry returned different bytes');
-    const installed = await realpath(path.join(consumer, 'node_modules', pkg.name));
+    const installed = await realpath(path.join(modules, pkg.name));
 
-    assert.ok(inside(path.join(consumer, 'node_modules'), installed), 'Snapshot resolves outside the consumer installation');
+    assert.ok(inside(modules, installed), 'Snapshot resolves outside the consumer installation');
     let files = 0;
 
     for (const [name, value] of extractTgz(bytes)) {
