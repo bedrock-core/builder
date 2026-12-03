@@ -20,13 +20,22 @@ const local = (id: unknown): boolean => typeof id === 'string' && id.includes(':
 const nativeName = (id: unknown): unknown => typeof id === 'string' ? id.replace(/^minecraft:/, '') : id;
 const customCondition = (node: Node): boolean => local(node.condition);
 const customFunction = (node: Node): boolean => local(node.function) || nodes(node.conditions).some(customCondition);
-const namedRef = (entry: Node): boolean => entry.type === 'loot_table' && local(entry.name);
+const namedRef = (entry: Node): boolean => nativeName(entry.type) === 'loot_table' && local(entry.name);
+const alternatives = (entry: Node): boolean => nativeName(entry.type) === 'alternatives';
+const composite = (entry: Node): boolean => entry.type === 'core:alternatives' || entry.type === 'core:group';
+
+/** An explicitly versioned native table can opt into Bedrock's alternatives format. */
+export function usesNativeAlternatives(document: Node): boolean {
+  const version = typeof document.format_version === 'string' && /^(\d+)\.(\d+)\.\d+$/.exec(document.format_version);
+
+  return Boolean(version && (Number(version[1]) > 1 || (Number(version[1]) === 1 && Number(version[2]) >= 27)));
+}
 
 /** Bedrock reads bare condition IDs in native tables, including function-level gates. */
 export function nativeLootConditions(node: Node): Node {
   let result = node;
 
-  for (const field of ['pools', 'entries', 'functions', 'conditions']) {
+  for (const field of ['pools', 'entries', 'children', 'functions', 'conditions']) {
     const children = node[field];
 
     if (!Array.isArray(children)) {
@@ -57,12 +66,13 @@ export function nativeLootConditions(node: Node): Node {
 
 export const lootMarker = '§0@bedrock-core/loot/';
 
-export function hasLootExtensions(value: unknown): boolean {
+export function hasLootExtensions(value: unknown, scriptedAlternatives = false): boolean {
   if (Array.isArray(value)) {
-    return value.some(hasLootExtensions);
+    return value.some(child => hasLootExtensions(child, scriptedAlternatives));
   }
 
-  return object(value) && (local(value.condition) || local(value.function) || namedRef(value) || Object.values(value).some(hasLootExtensions));
+  return object(value) && (local(value.condition) || local(value.function) || namedRef(value) || composite(value)
+    || (scriptedAlternatives && alternatives(value)) || Object.values(value).some(child => hasLootExtensions(child, scriptedAlternatives)));
 }
 
 /** Script handlers and command slots exposed by the consuming pack's server-runtime. */
@@ -74,6 +84,8 @@ export interface LootSupport {
   nativeItemFunctions: Record<string, Record<string, 'string'>>;
   equipmentSlots: Record<string, boolean>;
   componentTargets?: Record<string, 'entity' | 'block' | 'item'>;
+  entityValueComponents?: Record<string, boolean>;
+  compositeEntries?: Record<string, boolean>;
   hasNativeComponent?: (kind: 'entity' | 'block' | 'item', id: string) => boolean;
 }
 
@@ -124,7 +136,7 @@ function checkScriptNode(node: Node, kind: 'condition' | 'function', support: Lo
 
     const reason = kind === 'condition'
       ? 'needs the original Bedrock roll. Put it on the native pool or entry.'
-      : 'requires the original Bedrock roll. Place it before the first Core function in a native table.';
+      : 'requires the original Bedrock roll. Place it before the first @bedrock-core function in a native table.';
 
     throw new Error(`${label}: native ${kind} '${node[kind]}' ${reason}`);
   }
@@ -149,6 +161,32 @@ export function checkScriptConditions(values: unknown, label: string, support: L
 
       if (condition.target === 'item' && !onItem) {
         throw new Error(`${label}: component target 'item' requires an item function.`);
+      }
+    } else if (condition.condition === 'core:entity_component_value' || condition.condition === 'core:entity_property' || condition.condition === 'core:entity_name') {
+      if (!support.entityValueComponents || (condition.target !== 'this' && condition.target !== 'attacker')) {
+        throw new Error(`${label}: this entity comparison requires a supporting server-runtime and target 'this' or 'attacker'.`);
+      }
+
+      if (condition.condition === 'core:entity_component_value' && (typeof condition.component !== 'string'
+        || !Object.hasOwn(support.entityValueComponents, condition.component) || !Number.isFinite(condition.value))) {
+        throw new Error(`${label}: expected a supported scalar entity component and numeric value.`);
+      }
+
+      if (condition.condition === 'core:entity_property' && (typeof condition.property !== 'string' || !/^[a-z0-9_.-]+:[a-z0-9_./-]+$/.test(condition.property)
+        || !(typeof condition.value === 'boolean' || typeof condition.value === 'string' || Number.isFinite(condition.value)))) {
+        throw new Error(`${label}: expected a namespaced entity property and a scalar value.`);
+      }
+
+      if (condition.condition === 'core:entity_name' && typeof condition.name !== 'string') {
+        throw new Error(`${label}: expected an entity name.`);
+      }
+
+      const payload = condition.condition === 'core:entity_name'
+        ? ['name']
+        : [condition.condition === 'core:entity_property' ? 'property' : 'component', 'value'];
+
+      if (Object.keys(condition).some(key => !['condition', 'target', ...payload].includes(key))) {
+        throw new Error(`${label}: unsupported field in ${condition.condition}.`);
       }
     } else if (condition.condition === 'core:all_of' || condition.condition === 'core:any_of') {
       checkScriptConditions(condition.terms, label, support, onItem);
@@ -190,10 +228,28 @@ function nativeFragment(owner: string, document: Node): Fragment {
 
 export function scriptEntries(entries: Node[], owner: string, label: string, fragments: Fragment[], support: LootSupport, scriptedFunction = customFunction): Node[] {
   return entries.map((entry) => {
+    const type = alternatives(entry) ? 'core:alternatives' : nativeName(entry.type);
+
     checkScriptConditions(entry.conditions, label, support);
 
-    if (entry.pools || (entry.type === 'loot_table' && !namedRef(entry))) {
+    if (type === 'core:alternatives' || type === 'core:group') {
+      if (!support.compositeEntries || !Object.hasOwn(support.compositeEntries, type)) {
+        throw new Error(`${label}: this server-runtime does not support ${entry.type}.`);
+      }
+
+      if (!Array.isArray(entry.children) || Object.keys(entry).some(key => !['type', 'conditions', 'children'].includes(key))) {
+        throw new Error(`${label}: ${entry.type} accepts children and optional conditions.`);
+      }
+
+      return { ...entry, type, children: scriptEntries(nodes(entry.children), owner, label, fragments, support, scriptedFunction) };
+    }
+
+    if (entry.pools || (type === 'loot_table' && !namedRef(entry))) {
       throw new Error(`${label}: reference a named table from a scripted pool.`);
+    }
+
+    if (entry.quality !== undefined) {
+      throw new Error(`${label}: script entry eligibility cannot apply native luck or quality.`);
     }
 
     const functions = nodes(entry.functions);
@@ -212,10 +268,10 @@ export function scriptEntries(entries: Node[], owner: string, label: string, fra
     if (!needsNative) {
       checkScriptFunctions(prefix, label, support);
 
-      return entry;
+      return type === entry.type ? entry : { ...entry, type };
     }
 
-    if (entry.type !== 'item' || prefix.some((fn) => {
+    if (type !== 'item' || prefix.some((fn) => {
       const id = String(nativeName(fn.function));
 
       return !(Object.hasOwn(support.nativeItemFunctions, id) || Object.hasOwn(support.functions, id))
@@ -248,6 +304,7 @@ export function scriptEntries(entries: Node[], owner: string, label: string, fra
 /** Project a single owned table. Only selected items carry work into the delivery event. */
 export function projectLootTable(document: Node, id: string, tablePath: string, label: string, fragments: Fragment[], support: LootSupport, toolSnapshot = false) {
   const native = { ...document };
+  const scriptedAlternatives = !usesNativeAlternatives(document);
 
   delete native.id;
   const steps: NativeLootStep[] = [];
@@ -273,7 +330,9 @@ export function projectLootTable(document: Node, id: string, tablePath: string, 
     const gate = conditions.filter(scriptedCondition);
     const nativeConditions = conditions.filter(node => !scriptedCondition(node));
     const entries = nodes(input.entries);
-    const selection = entries.length > 1 && entries.some(entry => nodes(entry.conditions).some(scriptedCondition));
+    const selection = entries.some(entry => composite(entry) || (alternatives(entry)
+      && (scriptedAlternatives || gate.length > 0 || hasLootExtensions(entry) || (toolSnapshot && hasToolStackCheck(entry)))))
+    || (entries.length > 1 && entries.some(entry => nodes(entry.conditions).some(scriptedCondition)));
 
     if (selection) {
       if (input.tiers || input.bonus_rolls || entries.some(entry => entry.quality)) {
@@ -290,6 +349,7 @@ export function projectLootTable(document: Node, id: string, tablePath: string, 
     }
 
     const projected = entries.map((entry, entryIndex) => {
+      const type = nativeName(entry.type);
       const functions = nodes(entry.functions);
       const first = functions.findIndex(scriptedFunction);
       const entryConditions = nodes(entry.conditions);
@@ -297,11 +357,11 @@ export function projectLootTable(document: Node, id: string, tablePath: string, 
       const scripted = first < 0 ? [] : functions.slice(first);
       const ref = namedRef(entry);
 
-      if (entry.type === 'empty' || (!ref && !gate.length && !tests.length && !scripted.length && !hasLootExtensions(entry.pools))) {
+      if (type === 'empty' || (!ref && !gate.length && !tests.length && !scripted.length && !hasLootExtensions(entry.pools, scriptedAlternatives))) {
         return entry;
       }
 
-      if (entry.type !== 'item' && !ref) {
+      if (type !== 'item' && !ref) {
         throw new Error(`${label} pool ${index} entry ${entryIndex}: attach the extension to an item in the referenced native table, or use a namespaced table reference.`);
       }
 
@@ -336,7 +396,7 @@ export function projectLootTable(document: Node, id: string, tablePath: string, 
     native.pools = native.pools.map((value, i) => object(value) ? pool(value, i) : value);
   }
 
-  if (hasLootExtensions(native)) {
+  if (hasLootExtensions(native, scriptedAlternatives)) {
     throw new Error(`${label}: a script node occurs outside a supported pool, entry or function.`);
   }
 
@@ -348,7 +408,7 @@ interface OwnedTable { document: Node; record: Node; label: string; id: string }
 function tableReferences(node: Node, visit: (path: string) => string | undefined): Node {
   let result = node;
 
-  if (node.type === 'loot_table' && typeof node.name === 'string' && !local(node.name)) {
+  if (nativeName(node.type) === 'loot_table' && typeof node.name === 'string' && !local(node.name)) {
     const replacement = visit(node.name.replace(/^loot_tables\//, '').replace(/\.json$/, ''));
 
     if (replacement) {
@@ -356,7 +416,7 @@ function tableReferences(node: Node, visit: (path: string) => string | undefined
     }
   }
 
-  for (const field of ['pools', 'entries']) {
+  for (const field of ['pools', 'entries', 'children']) {
     const children = node[field];
 
     if (Array.isArray(children)) {

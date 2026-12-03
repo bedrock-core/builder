@@ -98,6 +98,8 @@ test('bundles pack-local loot data from JSON and Generator templates', async (t)
   await writeFile(path.join(runtime, 'support.json'), JSON.stringify({
     conditions: { match_tool: {}, random_chance: { chance: true } }, functions: { set_lore: { lore: true } },
     componentTargets: { this: 'entity', attacker: 'entity', block: 'block', tool: 'item', item: 'item' },
+    entityValueComponents: { 'minecraft:variant': true, 'minecraft:color': true },
+    compositeEntries: { 'core:group': true, 'core:alternatives': true },
     entityConditions: { is_baby: {} }, nativeItemConditions: { random_chance: true, random_difficulty_chance: true },
     nativeItemFunctions: { specific_enchants: {}, set_actor_id: { id: 'string' }, fill_container: { loot_table: 'string' } },
     equipmentSlots: { 'slot.armor.head': true },
@@ -182,6 +184,42 @@ test('bundles pack-local loot data from JSON and Generator templates', async (t)
   await writeFile(nurseryFile, JSON.stringify(nursery));
 
   const component = (target, component) => ({ condition: 'core:has_component', target, component });
+  const variant = { condition: 'core:entity_component_value', target: 'this', component: 'minecraft:variant', value: 0 };
+  const grouped = { type: 'core:group', conditions: [variant], children: [{ type: 'item', name: 'minecraft:stick' }] };
+  const alternatives = { type: 'alternatives', children: [
+    { ...grouped, children: [{ type: 'minecraft:item', name: 'minecraft:stick' }] },
+    { type: 'empty' },
+  ] };
+
+  await writeFile(named, JSON.stringify({ id: 'fixture:treasure', pools: [{ entries: [alternatives] }] }));
+  const ordered = await runBuild({ configPath, logger: {} });
+  const orderedBundle = await readFile(path.join(ordered.outputPaths.behaviorPack, 'scripts/main.js'));
+  const published = await import(`data:text/javascript;base64,${orderedBundle.toString('base64')}`);
+  const projectedTable = published.data.tables.find(table => table.id === 'fixture:treasure');
+
+  assert.deepEqual(projectedTable.steps[0].pools[0].entries, [{ type: 'core:alternatives', children: [grouped, { type: 'empty' }] }]);
+
+  const previewEntry = { type: 'alternatives', children: [
+    { type: 'minecraft:alternatives', conditions: [{ condition: 'minecraft:random_chance', chance: 1 }], children: [
+      { type: 'minecraft:loot_table', name: 'loot_tables/chests/vault.json', weight: 3, quality: 1 },
+    ] },
+    { type: 'minecraft:empty' },
+  ] };
+  const previewTable = { format_version: '1.27.0', pools: [{ rolls: 1, entries: [previewEntry] }] };
+
+  await writeFile(named, JSON.stringify({ id: 'fixture:treasure', ...previewTable }));
+  const preview = await runBuild({ configPath, logger: {} });
+  const previewOutput = preview.outputPaths.behaviorPack;
+  const previewBundle = await readFile(path.join(previewOutput, 'scripts/main.js'));
+  const previewData = await import(`data:text/javascript;base64,${previewBundle.toString('base64')}`);
+  const previewPublished = previewData.data.tables.find(table => table.id === 'fixture:treasure');
+
+  assert.deepEqual(previewPublished.steps, []);
+  assert.deepEqual(previewPublished.includes, ['chests/vault']);
+  previewEntry.children[0].conditions[0].condition = 'random_chance';
+  assert.deepEqual(JSON.parse(await readFile(path.join(previewOutput, 'loot_tables/rewards/named.json'), 'utf8')), previewTable);
+
+  await writeFile(named, JSON.stringify({ id: 'fixture:treasure', ...chestTable }));
   const charged = { source: 'block_break', block: { has_component: 'other:charged' } };
   const sdk = path.join(root, 'node_modules/@minecraft/server');
 
@@ -198,6 +236,9 @@ test('bundles pack-local loot data from JSON and Generator templates', async (t)
   await runBuild({ configPath, logger: {} });
 
   for (const [changes, error] of [
+    [{ conditions: [{ ...variant, value: '0' }] }, /numeric value/],
+    [{ conditions: [{ condition: 'core:entity_property', target: 'block', property: 'test:active', value: false }] }, /target 'this' or 'attacker'/],
+    [{ pools: [{ entries: [{ type: 'core:alternatives', children: [{ type: 'empty', conditions: [{ condition: 'relics:qualified' }] }] }] }] }, /manifest dependencies/],
     [{ conditions: [{ condition: 'core:not', term: component('this', 'minecraft:damage_sensor') }] }, /mining.json.*does not expose entity component/],
     [{ conditions: [component('tool', 'minecraft:health')] }, /mining.json.*does not expose item component/],
     [{ conditions: [component('item', 'other:mark')] }, /mining.json.*requires an item function/],
@@ -283,7 +324,7 @@ test('bundles pack-local loot data from JSON and Generator templates', async (t)
 
   reward.pools[0].entries[0].functions = [step, enchant];
   await writeFile(mixed, JSON.stringify(reward));
-  await assert.rejects(runBuild({ configPath, logger: {} }), /reward.json.*specific_enchants.*before the first Core function/);
+  await assert.rejects(runBuild({ configPath, logger: {} }), /reward.json.*specific_enchants.*before the first @bedrock-core function/);
 });
 
 test('exported source maps retain authored and external source paths on cold and cached builds', async (t) => {
@@ -373,19 +414,22 @@ test('Minecraft imports remain external and staged tsconfig aliases resolve', as
   const { root, configPath } = await fixture(t);
 
   await writeFile(path.join(root, 'helper.ts'), 'export const value = 12;');
+  await writeFile(path.join(root, 'heads.json'), '["test:coral"]');
+  await writeFile(path.join(root, 'heads.d.json.ts'), 'declare const heads: string[]; export default heads;');
   await writeFile(
     path.join(root, 'tsconfig.json'),
-    JSON.stringify({ compilerOptions: { baseUrl: '.', paths: { '@local/*': ['./*'] } } }),
+    JSON.stringify({ compilerOptions: { baseUrl: '.', allowArbitraryExtensions: true, paths: { '@local/*': ['./*'] } } }),
   );
   await writeFile(
     path.join(root, 'packs/BP/scripts/main.ts'),
-    `import { value } from '@local/helper'; import { world } from '@minecraft/server'; world.sendMessage(String(value));`,
+    `import { value } from '@local/helper'; import heads from '@local/heads.json'; import { world } from '@minecraft/server'; world.sendMessage(String(value) + heads[0]);`,
   );
   await runBuild({ configPath, logger: {} });
   const output = await readFile(path.join(root, 'dist/behaviorPack/scripts/main.js'), 'utf8');
 
   assert.match(output, /@minecraft\/server/);
   assert.doesNotMatch(output, /@local\/helper/);
+  assert.match(output, /test:coral/);
 });
 test('bundles Minecraft npm helpers while retaining native engine imports', async (t) => {
   const { root, configPath } = await fixture(t);

@@ -7,7 +7,7 @@ import { isEnumDeclaration, isStringLiteral } from 'typescript-native/ast';
 import { trackedCompiler } from './typescript.ts';
 import { parsePackJson } from './vanilla/pack.mjs';
 
-import { checkComponent, checkScriptConditions, checkScriptFunctions, hasLootExtensions, includedLootPaths, nativeLootConditions, prepareExplicitToolTables, projectLootTable, scriptEntries, type LootSupport } from './loot-table.ts';
+import { checkComponent, checkScriptConditions, checkScriptFunctions, hasLootExtensions, includedLootPaths, nativeLootConditions, prepareExplicitToolTables, projectLootTable, scriptEntries, usesNativeAlternatives, type LootSupport } from './loot-table.ts';
 
 const folders = ['modifiers', 'predicates', 'item_modifiers'] as const;
 const modifierSources = new Set(['entity_death', 'entity_drop', 'block_break', 'entity_equipment']);
@@ -108,7 +108,7 @@ function checkHandlers(value: unknown, owner: string, required: Set<string>, lab
     }
   }
 
-  let children = ['pools', 'entries', 'conditions', 'functions', 'modify_drops'];
+  let children = ['pools', 'entries', 'children', 'conditions', 'functions', 'modify_drops'];
 
   if (node.condition !== undefined) {
     children = node.condition === 'core:not' ? ['term'] : ['core:all_of', 'core:any_of'].includes(String(node.condition)) ? ['terms'] : [];
@@ -176,7 +176,8 @@ export async function collectLoot(context: BuildContext, packId: string, packPat
     }
 
     const value = parsed as Record<string, unknown>;
-    const extended = category !== 'tables' || value.id !== undefined || hasLootExtensions(value);
+    const scriptedAlternatives = scripted && Boolean(publisher) && typeof namespace === 'string' && !usesNativeAlternatives(value);
+    const extended = category !== 'tables' || value.id !== undefined || hasLootExtensions(value, scriptedAlternatives);
 
     if (!scripted || !publisher || typeof namespace !== 'string') {
       if (extended) {
