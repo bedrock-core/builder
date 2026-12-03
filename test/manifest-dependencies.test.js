@@ -173,7 +173,7 @@ test('linked addon packages resolve their exported BP and track package, manifes
   const explicit = resolveProjectManifests({ owner: { ...project.behavior, dependencies: [{ module_name: 'api-link', version: '1.5.0', namespace: behavior.namespace }] } }, metadata, { dependencyRoot: project.project });
 
   assert.equal(explicit.owner.dependencies[0].version, '1.5.0');
-  assert.throws(() => resolveProjectManifests({ owner: { ...project.behavior, dependencies: [{ module_name: 'api-link', namespace: 'wrong_namespace' }] } }, metadata, { dependencyRoot: project.project }), /requested scripted Core namespace/);
+  assert.throws(() => resolveProjectManifests({ owner: { ...project.behavior, dependencies: [{ module_name: 'api-link', namespace: 'wrong_namespace' }] } }, metadata, { dependencyRoot: project.project }), /requested scripted @bedrock-core namespace/);
 });
 
 test('module package updates refresh bundled manifest imports and native versions on warm builds', async (t) => {
@@ -207,7 +207,7 @@ test('module inference reports missing or invalid packages and invalid authoring
 
   assert.throws(() => resolve({ module_name: 'fixture-no-installed-api' }), /not installed/);
   assert.throws(() => resolve({ module_name: '../unsafe' }), /Invalid module dependency/);
-  assert.throws(() => resolve({ module_name: '@minecraft/server', namespace: 'fixture_invalid', version: '2.10.0' }), /cannot declare a Core namespace/);
+  assert.throws(() => resolve({ module_name: '@minecraft/server', namespace: 'fixture_invalid', version: '2.10.0' }), /cannot declare an @bedrock-core namespace/);
   await put(project.project, 'node_modules/invalid-api/package.json', JSON.stringify({ name: '@minecraft/server', version: 'latest' }));
   assert.throws(() => resolve({ module_name: 'invalid-api' }), /invalid package.version/);
   await put(project.project, 'node_modules/invalid-api/package.json', 'null');
@@ -225,7 +225,7 @@ test('native addon packages use package version fallback and do not invent a Cor
   const result = resolve({ module_name: 'native-addon' });
 
   assert.deepEqual(result.owner.dependencies, [{ uuid: addon.header.uuid, version: '2.3.4' }]);
-  assert.throws(() => resolve({ module_name: 'native-addon', namespace: 'invented_core' }), /requested scripted Core namespace/);
+  assert.throws(() => resolve({ module_name: 'native-addon', namespace: 'invented_core' }), /requested scripted @bedrock-core namespace/);
   await put(project.project, 'node_modules/native-addon/package.json', JSON.stringify({ name: 'native-addon' }));
   assert.throws(() => resolve({ module_name: 'native-addon' }), /semantic dependency version/);
   assert.equal(resolve({ module_name: 'native-addon', version: '3.0.0' }).owner.dependencies[0].version, '3.0.0');

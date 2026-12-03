@@ -488,8 +488,8 @@ export async function collectPackAssets(owner: PackInfo, packs: readonly PackInf
   return { bundle, inputs: [...inputs].sort(), directories: [...directories].sort() };
 }
 
-/** Find the installed Core runtime's asset publisher without loading addon code. */
-export async function coreAssetPublisher(projectRoot: string): Promise<string | undefined> {
+/** Find a generated-data publisher without loading addon code. */
+export async function corePublisher(projectRoot: string, entry: './assets/publish' | './loot/publish'): Promise<string | undefined> {
   const require = createRequire(path.join(projectRoot, 'package.json'));
 
   for (const directory of require.resolve.paths('@bedrock-core/server-runtime') ?? []) {
@@ -506,7 +506,7 @@ export async function coreAssetPublisher(projectRoot: string): Promise<string | 
       throw error;
     }
 
-    if (object(metadata) && object(metadata.exports) && Object.hasOwn(metadata.exports, './assets/publish')) {
+    if (object(metadata) && object(metadata.exports) && Object.hasOwn(metadata.exports, entry)) {
       return file;
     }
 

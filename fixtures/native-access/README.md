@@ -107,11 +107,11 @@ helpers. Projected item snapshots remain ordinary data. Raw
 `ItemStack` snapshots reject reference encoding; they need a value codec.
 
 The lifetime suite checks untracked local inputs, native component owner fields,
-block inventory replacement, lookup forwarding, Core shutdown and entity removal.
+block inventory replacement, lookup forwarding, @bedrock-core shutdown and entity removal.
 Retained containers and slots keep the engine's validity rules. Block replacement
 does not guarantee whether a retained handle becomes valid again. Resolving a
 captured block lookup reacquires the current inventory independently of that handle.
-Minecraft-owned handles remain independent of Core registration. A spawn callback
+Minecraft-owned handles remain independent of @bedrock-core registration. A spawn callback
 checks entity validity before accessing components because removal can precede
 callback delivery.
 

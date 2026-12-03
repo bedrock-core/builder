@@ -155,7 +155,7 @@ export function resolveModuleDependency(dependency: JsonObject, options: { depen
 
   const nativeApi = (moduleName: string, inferred: unknown): JsonObject => {
     if (dependency.namespace !== undefined) {
-      throw new Error(`Minecraft API module ${moduleName} cannot declare a Core namespace`);
+      throw new Error(`Minecraft API module ${moduleName} cannot declare an @bedrock-core namespace`);
     }
 
     const version = dependency.version !== undefined ? dependency.version : inferred;
@@ -308,11 +308,11 @@ export function resolveModuleDependency(dependency: JsonObject, options: { depen
     const namespace = scripted ? manifest.namespace : undefined;
 
     if (namespace !== undefined && (typeof namespace !== 'string' || !/^[a-z0-9_]+$/.test(namespace) || namespace === 'minecraft')) {
-      throw new Error(`Addon package ${name} manifest has an invalid Core namespace`);
+      throw new Error(`Addon package ${name} manifest has an invalid @bedrock-core namespace`);
     }
 
     if (dependency.namespace !== undefined && dependency.namespace !== namespace) {
-      throw new Error(`Addon package ${name} does not declare the requested scripted Core namespace ${String(dependency.namespace)}`);
+      throw new Error(`Addon package ${name} does not declare the requested scripted @bedrock-core namespace ${String(dependency.namespace)}`);
     }
 
     return { uuid: header.uuid, version, ...(namespace === undefined ? {} : { namespace }) };

@@ -118,7 +118,7 @@ async function runDirectory(directory, prefix) {
 }
 
 function verifyManifest(manifest, endpoint) {
-  assert.ok(manifest.name.startsWith('@bedrock-core/') && manifest.private !== true, 'Only public Core packages can be published locally');
+  assert.ok(manifest.name.startsWith('@bedrock-core/') && manifest.private !== true, 'Only public @bedrock-core packages can be published locally');
   assert.match(manifest.version, /-local\.[0-9a-z.]+$/i, 'Expected a unique local snapshot version');
   assert.equal(manifest.publishConfig.registry, registryOrigin(endpoint), 'Snapshot publishConfig points outside the local registry');
 
@@ -263,6 +263,7 @@ export async function verifyInstalledSnapshot(receipt, consumer) {
 
   assert.equal(receipt.schemaVersion, 1);
   assert.equal(receipt.kind, 'local-package-snapshot');
+  const modules = await realpath(path.join(consumer, 'node_modules'));
 
   for (const pkg of receipt.packages) {
     const bytes = await readFile(pkg.file);
@@ -280,9 +281,9 @@ export async function verifyInstalledSnapshot(receipt, consumer) {
 
     assert.equal(response.status, 200);
     assert.equal(integrity(Buffer.from(await response.arrayBuffer())), pkg.integrity, 'Registry returned different bytes');
-    const installed = await realpath(path.join(consumer, 'node_modules', pkg.name));
+    const installed = await realpath(path.join(modules, pkg.name));
 
-    assert.ok(inside(path.join(consumer, 'node_modules'), installed), 'Snapshot resolves outside the consumer installation');
+    assert.ok(inside(modules, installed), 'Snapshot resolves outside the consumer installation');
     let files = 0;
 
     for (const [name, value] of extractTgz(bytes)) {

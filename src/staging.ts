@@ -275,6 +275,14 @@ export async function stagingInputs(project: string, config: ProjectConfig, prof
 
         if (resolution) {
           add(resolution.resolvedFileName);
+
+          // A typed asset resolves to e.g. heads.d.json.ts. Bundle its runtime file too.
+          const extension = path.extname(imported.text);
+          const suffix = '.d' + extension + '.ts';
+
+          if (extension && resolution.resolvedFileName.endsWith(suffix)) {
+            add(resolution.resolvedFileName.slice(0, -suffix.length) + extension);
+          }
         }
       }
     } else if (file.endsWith('.json')) {

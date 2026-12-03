@@ -48,7 +48,7 @@
 
 - 3098e57: Register container text positions even when the screen has no appearance variants so runtime inventory allocation matches the compiled layout.
   
-  Classify runtime text dependencies from JSX expressions and Core text factory calls in both compilation and runtime bundles, while retaining baked literal captions.
+  Classify runtime text dependencies from JSX expressions and @bedrock-core text factory calls in both compilation and runtime bundles, while retaining baked literal captions.
 
 ## 0.2.0
 

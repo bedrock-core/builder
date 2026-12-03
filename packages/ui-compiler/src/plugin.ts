@@ -216,7 +216,7 @@ export async function run(context: BuildContext, settings: UiSettings): Promise<
 
       const environment = digest(JSON.stringify({ i18n: i18n ?? null, locales: locales ?? null }));
 
-      const currentEvaluator = evaluator = new UiEvaluator({ library: libraryFile, i18n, locales }, context.signal);
+      const currentEvaluator = evaluator = new UiEvaluator({ library: libraryFile, i18n, locales, resources }, context.signal);
       const exports = await currentEvaluator.request<Record<string, string[]>>({ kind: 'exports' });
       const modules = new Map<string, { file: string; bundle: UiBundle }>();
 
@@ -286,7 +286,7 @@ export async function run(context: BuildContext, settings: UiSettings): Promise<
           },
           cache: module.bundle.cacheable,
           async run() {
-            const screen = await currentEvaluator.request<ScreenData>({
+            const { textureInputs, ...screen } = await currentEvaluator.request<ScreenData & { textureInputs: string[] }>({
               kind: 'screen',
               module: module.file,
               name: entry.name,
@@ -299,7 +299,7 @@ export async function run(context: BuildContext, settings: UiSettings): Promise<
               throw new Error('The installed @bedrock-core UI compiler does not support testMetadata');
             }
 
-            return { value: screen };
+            return { value: screen, inputs: textureInputs };
           },
         });
 

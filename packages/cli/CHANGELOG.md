@@ -15,7 +15,7 @@
 - 930de95: Require Node.js 26.13.0 or newer for Builder packages, the CLI, and new projects.
   
   Use TypeScript 7.1 for Builder's source analysis, declaration emission, and release compilation. New script and full projects use TypeScript 7.1 for typechecking and retain a compatible compiler for ESLint.
-- 09ade29: Configure full addon starters with the Core hook lint preset and its tooling peers. Script and resource starters use the shared lint configuration independently of UI tooling.
+- 09ade29: Configure full addon starters with the @bedrock-core hook lint preset and its tooling peers. Script and resource starters use the shared lint configuration independently of UI tooling.
   
   Select the shared resource-pack download from its manifest dependency so unchanged UI patches reuse the compatible asset release.
 

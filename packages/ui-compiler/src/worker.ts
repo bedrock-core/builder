@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { parentPort, workerData } from 'node:worker_threads';
 import { pathToFileURL } from 'node:url';
 import type { CompiledScreenData, UiEnvironment, UiLibrary, UiRequest } from './types.ts';
@@ -50,7 +52,34 @@ port.on('message', async (request: UiRequest) => {
           throw new Error(`Screen ${request.name} must export a component`);
         }
 
-        const spec = { name: request.name, namespace: request.namespace, testMetadata: request.testMetadata === true };
+        const textureInputs = new Set<string>();
+
+        const readTextureMetadata = (texture: string): unknown => {
+          const relative = texture.replaceAll('\\', '/');
+
+          if (!relative.startsWith('textures/') || relative.includes(':')
+            || relative.split('/').some(part => part === '' || part === '.' || part === '..')) { return undefined; }
+
+          for (const pack of environment.resources ?? []) {
+            const file = path.join(pack, `${relative}.json`);
+
+            try {
+              const json: unknown = JSON.parse(readFileSync(file, 'utf8'));
+
+              textureInputs.add(file);
+
+              return json;
+            } catch (error) {
+              if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+                throw error;
+              }
+            }
+          }
+
+          return undefined;
+        };
+
+        const spec = { name: request.name, namespace: request.namespace, testMetadata: request.testMetadata === true, readTextureMetadata };
         const host = library.runtime.hostFor(library.runtime.buildScreenTree(component)).id;
         const compiled: CompiledScreenData = host === 'chest'
           ? library.compiler.compileScreen(component, spec)
@@ -90,6 +119,7 @@ port.on('message', async (request: UiRequest) => {
         // Preview needs the drawable document before host mechanisms are applied.
         const portable = {
           ...screen,
+          textureInputs: [...textureInputs],
           ...(Array.isArray(entries) ? { entryCount: entries.length } : {}),
           ...(request.includeFace && face ? { face: { document: face.document } } : {}),
         };

@@ -140,7 +140,7 @@ function exportedTarget(pkg: Package, subpath: string, types: boolean, condition
       const [before, after] = pattern.split('*');
 
       if (subpath.startsWith(before) && subpath.endsWith(after) && subpath.length >= before.length + after.length) {
-        throw new Error(`Core public API exports need explicit package subpaths; replace wildcard ${pattern} with named exports`);
+        throw new Error(`@bedrock-core public API exports need explicit package subpaths; replace wildcard ${pattern} with named exports`);
       }
     }
   }
@@ -197,7 +197,7 @@ async function identity(pkg: Package, moduleName = String(pkg.metadata.name), pr
 
   if (typeof manifest.namespace !== 'string' || !/^[a-z0-9_]+$/.test(manifest.namespace) || manifest.namespace === 'minecraft'
     || !record(header) || typeof header.uuid !== 'string' || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(header.uuid) || !scripted) {
-    throw new Error(`Addon package ${String(pkg.metadata.name)} must export a scripted Core manifest with namespace and header.uuid`);
+    throw new Error(`Addon package ${String(pkg.metadata.name)} must export a scripted @bedrock-core manifest with namespace and header.uuid`);
   }
 
   return { namespace: manifest.namespace, uuid: header.uuid };
@@ -1616,7 +1616,7 @@ export async function apiExports(dependencyRoot: string, manifest: { namespace?:
 
   for (const subpath of Object.keys(exportsMap(pkg.metadata)).sort()) {
     if (subpath.includes('*')) {
-      throw new Error(`Core public API exports need explicit package subpaths; replace wildcard ${subpath} with named exports`);
+      throw new Error(`@bedrock-core public API exports need explicit package subpaths; replace wildcard ${subpath} with named exports`);
     }
 
     if (subpath === './manifest.json' || subpath.endsWith('/manifest.json')) {
