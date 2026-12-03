@@ -30,7 +30,7 @@ export interface BundleOptions {
   tsconfig?: string;
   /** Additional package specifiers retained as runtime imports. */
   external?: string[];
-  /** Declared external addon APIs whose public exports become Core bindings. */
+  /** Declared external addon APIs whose public exports become @bedrock-core bindings. */
   moduleNames?: readonly string[];
   /** Internal provider contract selection; consumer API metadata selects this automatically. */
   nativeAccess?: boolean;

@@ -478,9 +478,19 @@ test('corrected authoring documents retain the native field and payload types', 
     const music: MusicDefinitionsDocument = { 'music.test': { event_name: 'test.theme', min_delay: 20 } };
     const sounds: SoundDefinitionsDocument = { format_version: '1.14.0', sound_definitions: { 'test.theme': { subtitle: 'sound.test.theme', sounds: ['sounds/test/theme'] } } };
     const setVariant: LootFunction = { function: 'set_data', data: 2 };
-    const reward: LootTableDocument = { pools: [{ rolls: 1, entries: [{ type: 'item', name: 'minecraft:book', functions: [{
-      function: 'enchant_book_for_trading', enchantments: [{ name: 'sharpness', min: 1, max: 5 }],
-    }] }] }] };
+    const reward: LootTableDocument = { pools: [{ rolls: 1, entries: [{ type: 'item', name: 'minecraft:book', functions: [
+      { function: 'enchant_book_for_trading', enchantments: [{ name: 'sharpness', min: 1, max: 5 }] },
+      { function: 'set_name', name: 'Field notes' },
+      { function: 'set_lore', lore: ['Volume one', 'The night watch'] },
+      { function: 'set_book_contents', title: 'Watch log', author: 'Relics', pages: ['First watch'] },
+      { function: 'set_banner_details', type: 'default', base_color: 'silver', patterns: [{ color: 'red', pattern: 'circle' }] },
+      { function: 'random_block_state', block_state: 'color', values: { min: 0, max: 15 } },
+    ] }] }] };
+    const mining: LootTableDocument = { pools: [{ conditions: [{
+      condition: 'match_tool', item: 'minecraft:iron_pickaxe', count: 1, durability: { range_min: 20 },
+      enchantments: [{ enchantment: 'fortune', levels: { range_min: 2, range_max: 3 } }],
+      'minecraft:match_tool_filter_all': ['minecraft:is_pickaxe'],
+    }], entries: [{ type: 'item', name: 'minecraft:emerald' }] }] };
     const emptyPool: LootTableDocument = { pools: [{}] };
     const absentEntries: NonNullable<LootTableDocument['pools']>[number]['entries'] = undefined;
     const item: ItemComponents = {
@@ -507,6 +517,34 @@ test('corrected authoring documents retain the native field and payload types', 
     const badReach: ItemComponents = { 'minecraft:kinetic_weapon': { reach: { max: 'far' } } };
     void [components, spawn, grading, music, sounds, trades, reward, emptyPool, absentEntries, item,
       badSensor, badFunction, misplacedEnchantments, badEnchantment, incompletePool, badMusic, badReach];
+  `), []);
+});
+
+test('native loot maps preserve authored payloads, prefixed IDs and command slots', () => {
+  assert.deepEqual(diagnostics(`
+    import type { EntityEquipmentSlot, LootFunction, LootCondition, LootPool, LootTableEntry, NativeLootConditionMap, NativeLootFunctionMap } from '@bedrock-core/bedrock-types';
+    const count: NativeLootFunctionMap['set_count'] = { count: 3, add: true };
+    const range: LootFunction = { function: 'minecraft:set_count', count: { min: 2, max: 4 } };
+    const tool: NativeLootConditionMap['match_tool'] = { item: 'minecraft:iron_axe', 'minecraft:match_tool_filter_any': ['minecraft:is_axe'] };
+    const player: NativeLootConditionMap['killed_by_player'] = {};
+    const difficulty: LootCondition = { condition: 'random_difficulty_chance', normal: 0.3 };
+    const entry: LootTableEntry = { type: 'item', name: 'minecraft:iron_ore', functions: [{ function: 'furnace_smelt' }] };
+    const pool: LootPool = { entries: [entry] };
+    const slot: EntityEquipmentSlot = 'slot.saddle';
+    const documented: (keyof NativeLootFunctionMap)[] = ['set_actor_id', 'trader_material_type'];
+    // @ts-expect-error Both prefixed and unprefixed native IDs use the versioned catalog.
+    const typo: LootFunction = { function: 'minecraft:set_cout', count: 1 };
+    // @ts-expect-error Native Bedrock tables evaluate bare condition IDs.
+    const rawPrefix: LootCondition = { condition: 'minecraft:random_chance', chance: 0 };
+    // @ts-expect-error Runtime property names do not describe the authored JSON.
+    const badTool: NativeLootConditionMap['match_tool'] = { itemName: 'minecraft:iron_axe' };
+    // @ts-expect-error This condition takes no payload fields.
+    const badPlayer: NativeLootConditionMap['killed_by_player'] = { chance: 1 };
+    // @ts-expect-error Function payloads are specific to their ID.
+    const badName: LootFunction = { function: 'set_name', count: 2 };
+    // @ts-expect-error Script API slot names differ from command slot names.
+    const badSlot: EntityEquipmentSlot = 'Mainhand';
+    void [count, range, tool, player, difficulty, entry, pool, slot, documented, typo, rawPrefix, badTool, badPlayer, badName, badSlot];
   `), []);
 });
 

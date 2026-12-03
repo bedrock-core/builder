@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -59,6 +59,10 @@ test('registry consumers receive successive dirty-source snapshots with checked 
 
   assert.equal(checked.status, 'passed');
   assert.equal(checked.packages[0].version, first.packages[0].version);
+  const consumerAlias = path.join(root, 'consumer-alias');
+
+  await symlink(checked.project, consumerAlias, process.platform === 'win32' ? 'junction' : 'dir');
+  assert.deepEqual(await verifyInstalledSnapshot(first, consumerAlias), checked.packages);
   await writeFile(path.join(producer, 'index.js'), 'export const marker = "three";\n');
   await writeFile(path.join(consumer, 'check.mjs'), `import assert from 'node:assert/strict'; import { marker } from '${name}'; assert.equal(marker, 'three');\n`);
   const second = await publishSnapshot({ repository: producer, build: 'build', directory });

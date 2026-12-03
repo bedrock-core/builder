@@ -6,8 +6,9 @@ import { readScriptEntries, scriptOutputEntry, scriptOutputManifest, type JsonOb
 import { bundleScripts, compilerVersion } from './index.ts';
 import { apiExports, needsNativeAccess } from './api.ts';
 import { emitApiPackage } from './api-package.ts';
-import { assetRevision, collectPackAssets, coreAssetPublisher, linkedResources, type SharedAssetCatalog } from './assets.ts';
+import { assetRevision, collectPackAssets, corePublisher, linkedResources, type SharedAssetCatalog } from './assets.ts';
 import { assetMapsIndex, generateVanillaAssets } from './vanilla.ts';
+import { collectLoot, emitLootTransfer } from './loot.ts';
 
 export interface BundlerSettings {
   debug?: boolean;
@@ -119,14 +120,18 @@ export async function run(context: BuildContext, settings: BundlerSettings): Pro
   const scripts = await discoverScripts(context, settings);
   const sources = new Set<string>();
   const outputs: { temporary: string; destination: string; artifactId: string }[] = [];
-  const version = await fingerprint([new URL(import.meta.url)]) + await compilerFingerprint();
+  const extension = import.meta.url.endsWith('.ts') ? 'ts' : 'js';
+  const version = await fingerprint([new URL(import.meta.url), ...['loot', 'loot-table'].map(file => new URL(`./${file}.${extension}`, import.meta.url))]) + await compilerFingerprint();
   let cached = 0;
   const apiManifests = new Map<string, JsonObject>();
   const apiInputs = new Set<string>();
   const updatedManifests = new Map<string, string>();
-  const assetPublisher = await coreAssetPublisher(context.projectRoot);
-  const packs = assetPublisher ? await context.inspectPacks?.() : undefined;
+  const assetPublisher = await corePublisher(context.projectRoot, './assets/publish');
+  const lootPublisher = await corePublisher(context.projectRoot, './loot/publish');
+  const packs = await context.inspectPacks?.();
   const assets = new Map<string, Awaited<ReturnType<typeof collectPackAssets>>>();
+  const transferPacks = new Set<string>();
+  const lootData = new Map<string, Awaited<ReturnType<typeof collectLoot>>>();
   const generatorPath = settings.vanillaAssets === true ? assetMapsIndex(context.projectRoot) : undefined;
 
   if (generatorPath && !assetPublisher) {
@@ -135,6 +140,12 @@ export async function run(context: BuildContext, settings: BundlerSettings): Pro
 
   const vanilla = new Map<string, { catalog?: SharedAssetCatalog; inputs: string[]; files?: string[]; unavailable?: string }>();
   let warnedVanilla = false;
+
+  for (const pack of packs ?? []) {
+    if (pack.kind === 'behavior' && !scripts.some(script => script.packId === pack.id)) {
+      await collectLoot(context, pack.id, pack.path, undefined, lootPublisher, false);
+    }
+  }
 
   for (const script of scripts) {
     const manifestPath = path.join(script.packPath, 'manifest.json');
@@ -207,7 +218,13 @@ export async function run(context: BuildContext, settings: BundlerSettings): Pro
       await writeFile(assetSetup, `import { registerGeneratedPackAssets } from '@bedrock-core/server-runtime/assets/publish';\nregisterGeneratedPackAssets(${JSON.stringify(namespace)}, ${JSON.stringify(JSON.stringify(collected.bundle))});\n`);
     }
 
-    if (provider.modules.length || assetSetup) {
+    if (!lootData.has(script.packId)) {
+      lootData.set(script.packId, await collectLoot(context, script.packId, script.packPath, namespace, lootPublisher, true, manifest.dependencies));
+    }
+
+    const loot = lootData.get(script.packId);
+
+    if (provider.modules.length || assetSetup || loot) {
       entry = path.join(context.generatedDir, 'api', script.packId, `${path.basename(script.runtimeEntry)}.ts`);
 
       const specifier = (source: string): string => {
@@ -218,12 +235,13 @@ export async function run(context: BuildContext, settings: BundlerSettings): Pro
 
       const contents = [
         ...(assetSetup ? [`import ${JSON.stringify(specifier(assetSetup))};`] : []),
+        ...(loot ? [`import ${JSON.stringify(specifier(loot.module))};`] : []),
         ...provider.modules.map((module) => {
           const source = path.join(context.stagedRoot, path.relative(context.projectRoot, module.source));
 
           return `import ${JSON.stringify(specifier(source))};`;
         }),
-        `${assetSetup ? 'export * from' : 'import'} ${JSON.stringify(specifier(script.source))};`,
+        `${assetSetup || loot ? 'export * from' : 'import'} ${JSON.stringify(specifier(script.source))};`,
       ].join('\n');
 
       await mkdir(path.dirname(entry), { recursive: true });
@@ -231,6 +249,7 @@ export async function run(context: BuildContext, settings: BundlerSettings): Pro
     }
 
     const aliases = generatedAliases(context, settings.generatedImports, script.packId);
+
     const extensions = context.bundleExtensions.filter(extension => !extension.packs || extension.packs.includes(script.packId));
     const jsxSources = new Set(extensions.flatMap(extension => extension.jsxImportSource ? [extension.jsxImportSource] : []));
 
@@ -244,7 +263,7 @@ export async function run(context: BuildContext, settings: BundlerSettings): Pro
     const moduleNames = [...new Set(extensions.flatMap(extension => extension.moduleNames ?? []))].sort();
     const id = `${script.packId}:${script.runtimeEntry}`;
     const result = await context.reuse(id, {
-      inputs: [script.source, ...pluginInputs, ...provider.inputs, ...(assetPublisher ? [assetPublisher] : []), ...(assets.get(script.packId)?.inputs ?? [])],
+      inputs: [script.source, ...pluginInputs, ...provider.inputs, ...(assetPublisher ? [assetPublisher] : []), ...(assets.get(script.packId)?.inputs ?? []), ...(loot?.inputs ?? [])],
       cache: extensions.every(extension => !extension.plugins?.length || extension.cache === true),
       key: {
         version,
@@ -257,6 +276,7 @@ export async function run(context: BuildContext, settings: BundlerSettings): Pro
         external: settings.external ?? [],
         moduleNames,
         assets: assets.has(script.packId) ? JSON.stringify(assets.get(script.packId)!.bundle) : null,
+        loot: loot?.revision ?? null,
         provides: provider.modules.map(module => ({ moduleName: module.moduleName, shape: module.shape, source: path.relative(context.projectRoot, module.source) })),
         extensions: extensions.map(extension => ({ id: extension.id, version: extension.version, jsxImportSource: extension.jsxImportSource ?? null, resolveFromProject: extension.resolveFromProject ?? [] })),
         aliases: Object.fromEntries(Object.entries(aliases).map(([name, file]) => [name, path.relative(context.stagedRoot, file)])),
@@ -287,13 +307,21 @@ export async function run(context: BuildContext, settings: BundlerSettings): Pro
         }
 
         return {
-          value: { sources: bundle.inputs.map(file => path.relative(context.stagedRoot, file)) },
+          value: {
+            sources: bundle.inputs.map(file => path.relative(context.stagedRoot, file)),
+            usesLootApi: Object.values(bundle.metafile.inputs).some(input => input.imports.some(entry => entry.original === '@bedrock-core/server-runtime/loot')),
+          },
           inputs: [...bundle.inputs, ...bundle.watchFiles],
           files: bundle.files,
           cache: bundle.cacheable,
         };
       },
     });
+
+    if (result.value.usesLootApi && typeof namespace === 'string' && !transferPacks.has(script.packId)) {
+      await emitLootTransfer(script.packPath, namespace);
+      transferPacks.add(script.packId);
+    }
 
     if (result.cached) {
       cached++;

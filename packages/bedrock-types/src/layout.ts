@@ -20,7 +20,7 @@ export const documents: Readonly<Record<string, { file: string; name: string; na
   'rp/biomes': { file: 'worldgen/client-biome', name: 'ClientBiomeDocument' },
   'bp/features': { file: 'worldgen/feature', name: 'FeatureDocument' },
   'bp/feature_rules': { file: 'worldgen/feature-rule', name: 'FeatureRuleDocument' },
-  'bp/loot_tables': { file: 'loot/table', name: 'LootTableDocument', names: ['LootTableDocument', 'LootFunction'] },
+  'bp/loot_tables': { file: 'loot/table', name: 'LootTableDocument', names: ['LootTableDocument', 'LootPool', 'LootTableEntry', 'LootCondition', 'LootFunction', 'NativeLootConditionMap', 'NativeLootFunctionMap', 'EntityEquipmentSlot'] },
   'bp/recipes': { file: 'recipes/document', name: 'RecipeDocument' },
   'bp/spawn_rules': { file: 'entities/spawn-rules', name: 'SpawnRuleDocument' },
   'bp/trading': {
