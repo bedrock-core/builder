@@ -14,6 +14,8 @@
 
 Run commands with `npm run`, `yarn` or `pnpm`. Import the matching shared UI resource pack into the world for client testing.
 
+Edit translations in `packs/BP/i18n/`. Builder writes `texts/*.lang` and `texts/languages.json` into the exported packs.
+
 [Lint components and hooks](https://bedrock-core.drav.dev/docs/ui/guides/linting) describes the @bedrock-core preset added to `eslint.config.mjs`.
 
 https://bedrock-core.drav.dev/docs/cli

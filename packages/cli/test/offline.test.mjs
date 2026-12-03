@@ -45,6 +45,12 @@ async function scaffold(t, options = {}) {
   const project = path.join(root, 'quoted-scaffold');
   const pkg = JSON.parse(await readFile(path.join(project, 'package.json'), 'utf8'));
 
+  for (const pack of ['BP', 'RP']) {
+    for (const file of ['en_US.lang', 'languages.json']) {
+      await assert.rejects(access(path.join(project, 'packs', pack, 'texts', file)), { code: 'ENOENT' });
+    }
+  }
+
   for (const name of ['@minecraft/server', '@minecraft/server-ui', '@minecraft/server-gametest']) {
     const version = pkg.dependencies?.[name] ?? pkg.devDependencies?.[name];
 
@@ -106,6 +112,11 @@ for (const preset of ['script', 'resource']) {
       await assert.rejects(access(path.join(root, 'packs/RP')));
     } else {
       assert.equal((await JSON.parse(await readFile(path.join(result.outputPaths.resourcePack, 'manifest.json'), 'utf8'))).metadata.product_type, undefined);
+      const packTexts = path.join(result.outputPaths.resourcePack, 'texts');
+      assert.deepEqual(JSON.parse(await readFile(path.join(packTexts, 'languages.json'), 'utf8')), ['en_US']);
+      const lang = await readFile(path.join(packTexts, 'en_US.lang'), 'utf8');
+      assert.match(lang, /^pack\.name=Human Name\r?$/m);
+      assert.match(lang, /^pack\.description=Quoted /m);
       assert.equal(pkg.scripts['test:mc'], undefined);
       assert.equal(pkg.scripts['test:mc:debug'], undefined);
       assert.equal(pkg.scripts['test:mc:profile'], undefined);
@@ -215,12 +226,16 @@ test('generated starter validates all builder profiles and escaped metadata', as
 });
 
 test('builder selects and bundles the scaffold normal and GameTest manifest entries', async (t) => {
-  const root = await scaffold(t);
+  const root = await scaffold(t, { displayName: 'Starter Name', creatorId: 'stable', packId: 'identity' });
   const configFile = path.join(root, 'config.json');
   const config = JSON.parse(await readFile(configFile, 'utf8'));
+  const runtimeI18n = path.join(root, 'node_modules/@bedrock-core/i18n');
+
+  await mkdir(runtimeI18n, { recursive: true });
+  await writeFile(path.join(runtimeI18n, 'index.js'), 'export {};\n');
 
   for (const profile of Object.values(config.bedrockCore.profiles)) {
-    profile.stages = { ...profile.stages, 'generator': false, 'guides': false, 'i18n': false, 'ui-compiler': false };
+    profile.stages = { ...profile.stages, 'generator': false, 'guides': false, 'ui-compiler': false };
   }
 
   await writeFile(configFile, JSON.stringify(config));
@@ -241,6 +256,12 @@ test('builder selects and bundles the scaffold normal and GameTest manifest entr
   assert.match(normalScript, /scaffold-normal/);
   assert.doesNotMatch(normalScript, /@minecraft\/server-gametest/);
   await assert.rejects(access(path.join(normalPack, 'manifest.test.json')));
+  const packTexts = path.join(normalPack, 'texts');
+  assert.deepEqual(JSON.parse(await readFile(path.join(packTexts, 'languages.json'), 'utf8')), ['en_US']);
+  const behaviorLang = await readFile(path.join(packTexts, 'en_US.lang'), 'utf8');
+  const resourceLang = await readFile(path.join(normal.outputPaths.resourcePack, 'texts/en_US.lang'), 'utf8');
+  assert.match(behaviorLang, /^pack\.name=Starter Name\r?$/m);
+  assert.match(resourceLang, /^stable_identity\.example\.greeting=Hello /m);
 
   const game = await runBuild({ configPath: configFile, profile: 'build-test', logger: {} });
   const gamePack = game.outputPaths.behaviorPack;

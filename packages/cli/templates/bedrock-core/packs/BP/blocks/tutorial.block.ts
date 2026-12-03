@@ -27,7 +27,6 @@ export default [
     'minecraft:block': {
       description: {
         identifier: `${manifest.namespace}:${options.id}`,
-        properties: {},
       },
       components: {
         'minecraft:map_color': options.mapColor,

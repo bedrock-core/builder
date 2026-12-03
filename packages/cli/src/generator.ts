@@ -110,7 +110,6 @@ async function copyTemplate(
     '.vscode/launch.json',
     'packs/BP/manifest.json',
     'packs/BP/manifest.test.json',
-    'packs/BP/texts/en_US.lang',
     'packs/BP/scripts/main.ts',
     'packs/BP/ui/home.screen.tsx',
     'packs/BP/ui/plan.tsx',
@@ -118,7 +117,6 @@ async function copyTemplate(
     'packs/BP/blocks/tutorial.block.ts',
     'packs/BP/entities/training_dummy.entity.ts',
     'packs/RP/manifest.json',
-    'packs/RP/texts/en_US.lang',
     'packs/BP/i18n/en_US.ts',
   ];
 
