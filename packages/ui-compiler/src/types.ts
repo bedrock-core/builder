@@ -99,6 +99,8 @@ export interface UiEnvironment {
   i18n?: unknown;
   /** Pack language tables supplied to screen compilation. */
   locales?: PackLocales;
+  /** Staged packs that own the screen's texture assets. */
+  resources?: readonly string[];
 }
 
 /** Sequential worker operation for export discovery, screen compilation or pack linking. */
