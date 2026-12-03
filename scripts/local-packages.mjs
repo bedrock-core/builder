@@ -118,7 +118,7 @@ async function runDirectory(directory, prefix) {
 }
 
 function verifyManifest(manifest, endpoint) {
-  assert.ok(manifest.name.startsWith('@bedrock-core/') && manifest.private !== true, 'Only public Core packages can be published locally');
+  assert.ok(manifest.name.startsWith('@bedrock-core/') && manifest.private !== true, 'Only public @bedrock-core packages can be published locally');
   assert.match(manifest.version, /-local\.[0-9a-z.]+$/i, 'Expected a unique local snapshot version');
   assert.equal(manifest.publishConfig.registry, registryOrigin(endpoint), 'Snapshot publishConfig points outside the local registry');
 

@@ -780,7 +780,7 @@ test('a mixed project exporting a resource manifest does not auto-bind unrelated
   assert.doesNotMatch(code, /UNRELATED_API|provideApiModule/);
   await access(path.join(output.outputPaths.gameplay, 'api/index.ts'));
   await put(project.project, 'node_modules/public-addon/manifest.json', JSON.stringify(project.resources));
-  await assert.rejects(inspectApiModule(project.project, 'public-addon'), /scripted Core manifest/);
+  await assert.rejects(inspectApiModule(project.project, 'public-addon'), /scripted @bedrock-core manifest/);
 });
 
 test('each public export binds only to its owning behavior pack and cross-pack imports need their own dependency', async (t) => {
@@ -852,7 +852,7 @@ test('package-name, scripted namespace and explicit subpath checks prevent ambig
   await assert.rejects(inspectApiModule(project.project, 'public-addon'), /exact installed package name/);
   await writeFile(metadataPath, JSON.stringify(metadata));
   await put(project.project, 'node_modules/public-addon/manifest.json', JSON.stringify({ ...project.provider, namespace: undefined }));
-  await assert.rejects(inspectApiModule(project.project, 'public-addon'), /scripted Core manifest/);
+  await assert.rejects(inspectApiModule(project.project, 'public-addon'), /scripted @bedrock-core manifest/);
   await put(project.project, 'node_modules/public-addon/manifest.json', JSON.stringify(project.provider));
   await writeFile(metadataPath, JSON.stringify({ ...metadata, exports: { './*': './*.ts', './manifest.json': './manifest.json' } }));
   await assert.rejects(inspectApiModule(project.project, 'public-addon/math'), /explicit package subpaths/);

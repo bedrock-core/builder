@@ -1,6 +1,6 @@
 import * as ts from './syntax.ts';
 
-/** Mark Core text expressions whose values cannot be proven constant from their source. */
+/** Mark @bedrock-core text expressions whose values cannot be proven constant from their source. */
 export function markRuntimeText(source: string, fileName = 'screen.tsx'): string {
   if (!source.includes('Text')) {
     return source;

@@ -45,7 +45,7 @@ export interface UiBundleOptions {
   tsconfig?: string;
   /** Import specifiers mapped to generated or custom files. */
   aliases?: Record<string, string>;
-  /** Declared addon APIs whose public exports become inert Core bindings. */
+  /** Declared addon APIs whose public exports become inert @bedrock-core bindings. */
   moduleNames?: readonly string[];
   /** Entry source used by module/declaration bundling. */
   source?: string;
