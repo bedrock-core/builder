@@ -1,8 +1,13 @@
 name: Test CLI
 
-# Runtime packages and the matching render pack must be available publicly. All three project presets install from the registry.
+# The registry-only check requires published dependencies and the matching render pack.
 on:
   workflow_dispatch:
+    inputs:
+      builder-candidates:
+        description: Use the Builder and Bedrock Types archives built by this run
+        type: boolean
+        default: false
 
 concurrency: cli-test-${{ github.ref }}
 
@@ -57,7 +62,14 @@ jobs:
         run: echo "$GITHUB_SHA" > "$RUNNER_TEMP/cli-source-sha.txt"
 
       - name: Test fresh projects
-        run: node scripts/smoke-cli.mjs "$BEDROCK_CLI_TARBALL" "$RUNNER_TEMP/cli-smoke"
+        env:
+          BUILDER_CANDIDATES: ${{ inputs.builder-candidates }}
+        run: |
+          args=("$BEDROCK_CLI_TARBALL" "$RUNNER_TEMP/cli-smoke")
+          if [[ "$BUILDER_CANDIDATES" == "true" ]]; then
+            args+=(".bedrock-core/release/tarballs")
+          fi
+          node scripts/smoke-cli.mjs "${args[@]}"
 
       - name: Verify tested candidate locally
         if: ${{ always() && env.ACT }}

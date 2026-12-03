@@ -73,10 +73,12 @@ function run(command, args, cwd, capture = false, timeout = 600_000) {
 
 const json = file => JSON.parse(readFileSync(file, 'utf8'));
 const archiveDir = process.argv[4] ? resolve(process.argv[4]) : undefined;
-const archives = archiveDir && existsSync(join(archiveDir, 'index.json'))
-  ? Object.fromEntries(json(join(archiveDir, 'index.json')).filter(pkg => pkg.name.startsWith('@bedrock-core/builder')).map(pkg => [pkg.name, `file:${join(archiveDir, pkg.file)}`]))
+const archives = archiveDir
+  ? Object.fromEntries(json(join(archiveDir, 'index.json'))
+      .filter(pkg => pkg.name === '@bedrock-core/bedrock-types' || pkg.name.startsWith('@bedrock-core/builder'))
+      .map(pkg => [pkg.name, `file:${join(archiveDir, pkg.file)}`]))
   : {};
-const summary = { tarball, sha256: createHash('sha256').update(readFileSync(tarball)).digest('hex'), root, registryOnly: Object.keys(archives).length === 0, projects: [] };
+const summary = { tarball, sha256: createHash('sha256').update(readFileSync(tarball)).digest('hex'), root, registryOnly: archiveDir === undefined, projects: [] };
 
 function nativeTest(project, name) {
   const resultFile = join(root, name + '-gametest.json');
@@ -147,10 +149,16 @@ try {
       pkg.packageManager = json(join(installed, 'templates/bedrock-core/package.json')).packageManager;
     }
 
-    Object.assign(pkg.devDependencies, archives);
+    for (const name of Object.keys(pkg.devDependencies)) {
+      if (Object.hasOwn(archives, name)) {
+        pkg.devDependencies[name] = archives[name];
+      }
+    }
 
     if (Object.keys(archives).length) {
-      if (manager === 'yarn') {
+      if (manager === 'npm') {
+        pkg.overrides = archives;
+      } else if (manager === 'yarn') {
         pkg.resolutions = archives;
       } else if (manager === 'pnpm') {
         pkg.pnpm = { overrides: archives };
@@ -322,7 +330,7 @@ try {
     writeFileSync(process.env.BEDROCK_CLI_SMOKE_SUMMARY, JSON.stringify(summary, null, 2) + '\n');
   }
 
-  if (summary.passed) {
+  if (summary.passed && summary.registryOnly) {
     verifiedCliTarball(summary.version, { BEDROCK_CLI_TARBALL: tarball, BEDROCK_CLI_SMOKE_SUMMARY: join(root, 'summary.json') });
   }
 
