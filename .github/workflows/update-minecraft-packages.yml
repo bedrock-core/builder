@@ -379,6 +379,8 @@ jobs:
         env:
           BC_BDS_VERSION: ${{ matrix.gameVersion }}
           BC_BDS_CHANNEL: ${{ matrix.gameChannel }}
+          # Match Creator Tools' offline engine checks to the fixture's target.
+          MCT_TEST_PINNED_MC_VERSION: ${{ matrix.engineVersion }}
           BUILDER_EXPECTED_TYPES_VERSION: ${{ steps.acceptance.outputs.types }}
           BUILDER_ACCEPTANCE_DEPENDENCY_ROOT: ${{ runner.temp }}/acceptance
           BUILDER_CREATOR_TOOLS_REPORT: ${{ runner.temp }}/builder-creator-tools.json
