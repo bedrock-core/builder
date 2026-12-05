@@ -17,7 +17,7 @@
     "@minecraft/vanilla-data": "1.26.50"
   },
   "devDependencies": {
-    "@minecraft/creator-tools": "0.21.0",
+    "@minecraft/creator-tools": "0.22.0",
     "react": "18.3.1"
   }
 }
