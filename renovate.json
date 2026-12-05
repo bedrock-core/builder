@@ -1,4 +1,11 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["github>bedrock-core/.github:minecraft-library-updates"]
+  "extends": ["github>bedrock-core/.github:minecraft-library-updates"],
+  "packageRules": [
+    {
+      "description": "Review Creator Tools validator upgrades independently of Minecraft source updates.",
+      "matchPackageNames": ["@minecraft/creator-tools"],
+      "enabled": false
+    }
+  ]
 }
