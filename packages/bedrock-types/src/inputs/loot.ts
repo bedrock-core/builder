@@ -65,18 +65,22 @@ function observe(value: unknown, samples: LootInputs['samples']): void {
 export async function readLootInputs(archive: string): Promise<LootInputs> {
   const input: LootInputs = { samples: { condition: new Map(), function: new Map() }, bindings: { condition: [], function: [] }, equipmentSlots: [] };
   const commandFile = 'metadata/command_modules/mojang-commands.json';
-  const bindingFile = /^metadata\/script_modules\/@minecraft\/server-bindings_(\d+\.\d+\.\d+)\.json$/;
+  const bindingFile = /^metadata\/script_modules\/@minecraft\/server(?:-bindings)?_(\d+\.\d+\.\d+)\.json$/;
   const sampleFile = /^behavior_pack\/(?:loot_tables|trading)\/.+\.json$/;
   let latest = '';
-  let bindings: Buffer | undefined;
+  let classes: LootBinding[] | undefined;
 
   await readSampleEntries(archive, name => name === commandFile || bindingFile.test(name) || sampleFile.test(name), (name, bytes) => {
     const version = bindingFile.exec(name)?.[1];
 
     if (version) {
       if (!latest || compareVersions(version, latest) > 0) {
-        latest = version;
-        bindings = bytes;
+        const module: { classes?: LootBinding[] } = JSON.parse(bytes.toString('utf8'));
+
+        if (Array.isArray(module.classes)) {
+          latest = version;
+          classes = module.classes;
+        }
       }
     } else if (name === commandFile) {
       const commands: { command_enums: { name: string; values: { value: string }[] }[] } = JSON.parse(bytes.toString('utf8'));
@@ -95,11 +99,9 @@ export async function readLootInputs(archive: string): Promise<LootInputs> {
     }
   });
 
-  if (!bindings || !input.equipmentSlots.length || !input.samples.condition.size || !input.samples.function.size) {
+  if (!classes || !input.equipmentSlots.length || !input.samples.condition.size || !input.samples.function.size) {
     throw new Error('Missing loot samples, stable Script API bindings or EntityEquipmentSlot command metadata');
   }
-
-  const classes: LootBinding[] = JSON.parse(bindings.toString('utf8')).classes;
 
   for (const kind of ['condition', 'function'] as const) {
     const base = kind === 'condition' ? 'LootItemCondition' : 'LootItemFunction';

@@ -4,8 +4,19 @@
     "branch": "main",
     "commit": "0000000000000000000000000000000000000000"
   },
+  "schemaBranches": [
+    {
+      "repository": "https://github.com/Mojang/bedrock-schemas",
+      "branch": "main",
+      "commit": "3ab2bf017ce0b988a7e500936cdd6e7545e828f6"
+    },
+    {
+      "repository": "https://github.com/Mojang/bedrock-schemas",
+      "branch": "preview",
+      "commit": "ac89596d9d311d116d34b7436cbefed8fe0fe2bb"
+    }
+  ],
   "npm": {
-    "@minecraft/bedrock-schemas": "0",
     "@minecraft/common": "0",
     "@minecraft/server": "0",
     "@minecraft/server-gametest": "0",
@@ -14,7 +25,6 @@
   },
   "releases": {
     "Mojang/bedrock-samples": "0",
-    "Mojang/bedrock-schemas": "0",
     "GeyserMC/mappings-generator": "0"
   }
 }

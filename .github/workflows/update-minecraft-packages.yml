@@ -37,7 +37,7 @@ on:
         description: Audit one reviewed Asset Maps version. Leave empty for all.
         type: string
       schema_tag:
-        description: Discover a specific Mojang schema tag for Types.
+        description: Discover Types for a specific Mojang Samples release tag.
         type: string
       samples_tag:
         description: Discover a specific Mojang Samples tag for Asset Maps.

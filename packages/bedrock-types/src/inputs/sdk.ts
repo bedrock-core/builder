@@ -5,8 +5,27 @@ import { exists, safe } from '../files.ts';
 import { archiveCache, root, type TypeRelease } from '../releases.ts';
 import { extractTgz } from './tar.ts';
 
+export const schemaIntegrity = (bytes: Buffer): string => 'sha512-' + createHash('sha512').update(bytes).digest('base64');
+
+export async function downloadSchemaCommit(commit: string): Promise<Buffer> {
+  if (!/^[a-f0-9]{40}$/.test(commit)) {
+    throw new Error('Invalid Mojang schema commit: ' + commit);
+  }
+
+  const url = `https://codeload.github.com/Mojang/bedrock-schemas/tar.gz/${commit}`;
+  const response = await fetch(url, { signal: AbortSignal.timeout(60000) });
+
+  if (!response.ok) {
+    throw new Error(`Mojang schemas ${commit} returned HTTP ${response.status}`);
+  }
+
+  return Buffer.from(await response.arrayBuffer());
+}
+
 export async function withSchemaSdk<T>(release: TypeRelease, use: (directory: string) => Promise<T>): Promise<T> {
-  const file = path.join(archiveCache, release.schemaVersion + '.tgz');
+  const { schemaCommit: commit, schemaVersion: version } = release;
+  const file = path.join(archiveCache, commit + '.tgz');
+  const prefix = `bedrock-schemas-${commit}/`;
 
   await safe(root, file);
   await mkdir(archiveCache, { recursive: true });
@@ -14,11 +33,10 @@ export async function withSchemaSdk<T>(release: TypeRelease, use: (directory: st
 
   try {
     const cached = await exists(file);
-    const version = release.schemaVersion;
-    const bytes = cached ? await readFile(file) : await downloadSdk(version);
+    const bytes = cached ? await readFile(file) : await downloadSchemaCommit(commit);
 
-    if ('sha512-' + createHash('sha512').update(bytes).digest('base64') !== release.schemaIntegrity) {
-      throw new Error('Mojang schema SDK integrity mismatch for ' + version);
+    if (schemaIntegrity(bytes) !== release.schemaIntegrity) {
+      throw new Error('Mojang schema SDK integrity mismatch for ' + commit);
     }
 
     if (!cached) {
@@ -29,11 +47,13 @@ export async function withSchemaSdk<T>(release: TypeRelease, use: (directory: st
     }
 
     for (const [name, content] of extractTgz(bytes)) {
-      if (!/^package\/(?:schemas\/|types\/|catalog\.json$|package\.json$|LICENSE$)/.test(name)) {
+      const relative = name.slice(prefix.length);
+
+      if (!name.startsWith(prefix) || !/^(?:schemas\/|types\/|catalog\.json$|package\.json$|LICENSE$)/.test(relative)) {
         continue;
       }
 
-      const target = path.join(directory, name.slice('package/'.length));
+      const target = path.join(directory, relative);
 
       await safe(directory, target);
       await mkdir(path.dirname(target), { recursive: true });
@@ -51,16 +71,4 @@ export async function withSchemaSdk<T>(release: TypeRelease, use: (directory: st
     await safe(root, directory);
     await rm(directory, { recursive: true, force: true });
   }
-}
-
-async function downloadSdk(version: string): Promise<Buffer> {
-  const response = await fetch(`https://registry.npmjs.org/@minecraft/bedrock-schemas/-/bedrock-schemas-${version}.tgz`, {
-    signal: AbortSignal.timeout(60000),
-  });
-
-  if (!response.ok) {
-    throw new Error(`Mojang schema SDK ${version} returned HTTP ${response.status}`);
-  }
-
-  return Buffer.from(await response.arrayBuffer());
 }
