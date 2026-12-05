@@ -112,7 +112,8 @@ jobs:
           args=()
           if [[ -n "$TYPES_VERSION" ]]; then args+=("$TYPES_VERSION"); fi
           if [[ "$CREATOR_TOOLS" == 'true' ]]; then
-            npm install --prefix "$RUNNER_TEMP/creator-tools" --ignore-scripts --omit=optional @minecraft/creator-tools@0.21.0
+            validator=$(node -p "require('./fixtures/acceptance/package.json').devDependencies['@minecraft/creator-tools']")
+            npm install --prefix "$RUNNER_TEMP/creator-tools" --ignore-scripts --omit=optional "@minecraft/creator-tools@$validator"
             args+=(--creator-tools "$RUNNER_TEMP/creator-tools")
           fi
           node packages/bedrock-types/src/audit.ts "${args[@]}" --check
@@ -160,10 +161,10 @@ jobs:
     with:
       require-gametest: true
 
-  generate:
+  prepare:
     needs: resolve
     runs-on: ubuntu-latest
-    timeout-minutes: 70
+    timeout-minutes: 40
     defaults:
       run:
         working-directory: .
@@ -181,9 +182,7 @@ jobs:
       candidate: ${{ steps.bundle.outputs.candidate }}
       changed: ${{ steps.bundle.outputs.changed }}
       propose: ${{ steps.bundle.outputs.propose }}
-      review: ${{ steps.packages.outputs.review }}
-      assets: ${{ steps.assets.outcome }}
-      evidence: ${{ steps.evidence.outputs.artifact-url }}
+      matrix: ${{ steps.plan.outputs.matrix }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -222,8 +221,13 @@ jobs:
             if [[ -s "$dependencies" ]]; then git apply --3way --index "$dependencies"; fi
           fi
 
-          mkdir -p "$RUNNER_TEMP/baseline" "$RUNNER_TEMP/minecraft-candidates"
-          git archive "$base" packages/asset-maps/{data,definitions,releases.json} | tar -x -C "$RUNNER_TEMP/baseline"
+          if [[ "$GITHUB_EVENT_NAME" != 'pull_request' ]]; then
+            fixture=fixtures/acceptance/package.json
+            validator=$(git show "$base:$fixture" | jq -r '.devDependencies["@minecraft/creator-tools"]')
+            npm pkg set --prefix fixtures/acceptance "devDependencies.@minecraft/creator-tools=$validator"
+            git add -- "$fixture"
+          fi
+          mkdir -p "$RUNNER_TEMP/minecraft-plan"
           {
             echo "base=$base"
             echo "previous=$previous"
@@ -233,11 +237,11 @@ jobs:
           package: both
           directory: .
       - name: Install published generation tools
+        if: github.event_name != 'pull_request' && inputs.target != 'types'
         run: |
           npm install --prefix "$RUNNER_TEMP/bds-runner" --ignore-scripts --no-audit @bedrock-core/bds-runner@0.3.0
-          npm install --prefix "$RUNNER_TEMP/creator-tools" --ignore-scripts --no-audit @minecraft/creator-tools@0.21.0
-      - name: Generate and verify the Minecraft packages
-        id: packages
+      - name: Discover updated source pins
+        if: github.event_name != 'pull_request'
         env:
           BASE_SHA: ${{ steps.branch.outputs.base }}
           TARGET: ${{ inputs.target || 'both' }}
@@ -246,19 +250,16 @@ jobs:
           BUILDER_BDS_RUNNER: ${{ runner.temp }}/bds-runner/node_modules/@bedrock-core/bds-runner/bin/bc-bds.mjs
         run: |
           args=()
-          if [[ "$GITHUB_EVENT_NAME" == 'pull_request' ]]; then args+=(--verify-pins); fi
           if [[ -n "$SCHEMA_TAG" ]]; then args+=(--schema-tag "$SCHEMA_TAG"); fi
           if [[ -n "$SAMPLES_TAG" ]]; then args+=(--samples-tag "$SAMPLES_TAG"); fi
-          node scripts/minecraft-update.ts --base "$BASE_SHA" --target "$TARGET" \
-            --output "$RUNNER_TEMP/minecraft-candidates" --creator-tools "$RUNNER_TEMP/creator-tools" \
-            --baseline-maps "$RUNNER_TEMP/baseline/packages/asset-maps" "${args[@]}"
-      - name: Check the Asset Maps compiler
-        id: assets
-        continue-on-error: true
+          node scripts/minecraft-update.ts --discover --base "$BASE_SHA" --target "$TARGET" \
+            --output "$RUNNER_TEMP/minecraft-plan/discovery" "${args[@]}"
+      - name: Select pinned releases for the generation matrix
+        id: plan
+        env:
+          BASE_SHA: ${{ steps.branch.outputs.base }}
         run: |
-          yarn prepare:assets
-          yarn workspace @bedrock-core/asset-maps typecheck
-          yarn workspace @bedrock-core/asset-maps test
+          node scripts/minecraft-update.ts --plan --base "$BASE_SHA" --output "$RUNNER_TEMP/minecraft-plan"
       - name: Save the exact candidate revision
         id: bundle
         env:
@@ -280,42 +281,208 @@ jobs:
 
           candidate=$(git rev-parse HEAD)
           if [[ "$candidate" != "$BASE_SHA" ]]; then
-            git bundle create "$RUNNER_TEMP/minecraft-candidates/candidate.bundle" HEAD "^$BASE_SHA"
+            git bundle create "$RUNNER_TEMP/minecraft-plan/candidate.bundle" HEAD "^$BASE_SHA"
           fi
           {
             echo "candidate=$candidate"
             echo "changed=$changed"
             echo "propose=$propose"
           } >> "$GITHUB_OUTPUT"
-      - name: Save the archives and candidate commit for the matrix
+      - name: Save the generation plan and candidate commit
         uses: actions/upload-artifact@v7
+        with:
+          name: minecraft-package-plan
+          path: ${{ runner.temp }}/minecraft-plan
+          if-no-files-found: error
+          overwrite: true
+      - name: Attach state capture logs
+        if: ${{ !cancelled() && env.ACT != 'true' && github.event_name != 'pull_request' && inputs.target != 'types' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: minecraft-discovery-logs
+          path: .bds/logs/**/*.log
+          if-no-files-found: ignore
+          overwrite: true
+
+  generate:
+    needs: [resolve, prepare]
+    name: Generate ${{ matrix.package }} ${{ matrix.version }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: .
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+    env:
+      BASE_SHA: ${{ needs.prepare.outputs.base }}
+      CANDIDATE: ${{ needs.prepare.outputs.candidate }}
+      COMPATIBILITY_MATRIX: ${{ needs.resolve.outputs.matrix }}
+      PACKAGE: ${{ matrix.package }}
+      VERSION: ${{ matrix.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.base }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: minecraft-package-plan
+          path: ${{ runner.temp }}/minecraft-plan
+      - name: Check out the candidate
+        run: |
+          if [[ -f "$RUNNER_TEMP/minecraft-plan/candidate.bundle" ]]; then
+            git fetch "$RUNNER_TEMP/minecraft-plan/candidate.bundle" HEAD
+            git checkout --detach FETCH_HEAD
+          fi
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+      - name: Identify verification inputs
+        id: inputs
+        env:
+          COMMON: ${{ hashFiles('package.json', 'yarn.lock', '.yarnrc.yml', '.github/workflows/update-minecraft-packages.yml', '.github/actions/minecraft-package-setup/**', 'scripts/minecraft-update.ts') }}
+          TYPES: ${{ hashFiles('packages/bedrock-types/src/**', 'packages/bedrock-types/types/**', 'packages/bedrock-types/confirmed-issues.json', 'packages/bedrock-types/package.json', 'packages/bedrock-types/README.md', 'packages/bedrock-types/LICENSE', 'packages/validation/src/creator-tools.ts', 'fixtures/acceptance/package.json') }}
+          ASSETS: ${{ hashFiles('packages/asset-maps/src/**', 'packages/asset-maps/definitions/**', 'packages/asset-maps/data/*.json', 'packages/asset-maps/data/*.txt', format('packages/asset-maps/data/releases/{0}/**', matrix.version), 'packages/asset-maps/package.json', 'packages/asset-maps/README.md', 'packages/asset-maps/LICENSE', 'packages/bedrock-types/src/files.ts', 'packages/bedrock-types/src/inputs/tar.ts', 'packages/bundler/src/vanilla/**', 'packages/bundler/src/vanilla.ts') }}
+        run: |
+          fingerprint="$TYPES"
+          if [[ "$PACKAGE" == 'asset-maps' ]]; then fingerprint="$ASSETS"; fi
+          echo "key=$COMMON-$fingerprint" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v6
+        id: verified
+        if: env.ACT != 'true'
+        with:
+          path: |
+            ${{ runner.temp }}/minecraft-verified
+            packages/${{ matrix.package }}/.bedrock-core/releases/${{ matrix.version }}
+          key: minecraft-verified-${{ runner.os }}-${{ runner.arch }}-${{ matrix.package }}-${{ matrix.version }}-${{ matrix.pin }}-${{ steps.inputs.outputs.key }}
+      - uses: ./.github/actions/minecraft-package-setup
+        if: steps.verified.outputs.cache-hit != 'true' || matrix.compiler
+        with:
+          package: ${{ matrix.compiler && matrix.package == 'bedrock-types' && 'both' || matrix.package }}
+          directory: .
+      - name: Generate and verify the pinned archive
+        id: verify
+        if: steps.verified.outputs.cache-hit != 'true'
+        env:
+          CREATOR_TOOLS: ${{ matrix.creatorTools }}
+        run: |
+          args=()
+          target=asset-maps
+          if [[ "$PACKAGE" == 'bedrock-types' ]]; then
+            target=types
+            if [[ "$CREATOR_TOOLS" == 'true' ]]; then
+              validator=$(node -p "require('./fixtures/acceptance/package.json').devDependencies['@minecraft/creator-tools']")
+              npm install --prefix "$RUNNER_TEMP/creator-tools" --ignore-scripts --no-audit "@minecraft/creator-tools@$validator"
+              args+=(--creator-tools "$RUNNER_TEMP/creator-tools")
+            fi
+          else
+            mkdir -p "$RUNNER_TEMP/baseline"
+            git archive "$BASE_SHA" packages/asset-maps/{data,definitions,releases.json} | tar -x -C "$RUNNER_TEMP/baseline"
+            args+=(--baseline-maps "$RUNNER_TEMP/baseline/packages/asset-maps")
+          fi
+          node scripts/minecraft-update.ts --version "$VERSION" --target "$target" --base "$BASE_SHA" \
+            --output "$RUNNER_TEMP/minecraft-verified" "${args[@]}"
+      - uses: actions/cache/save@v6
+        if: env.ACT != 'true' && steps.verify.outputs.cacheable == 'true'
+        with:
+          path: |
+            ${{ runner.temp }}/minecraft-verified
+            packages/${{ matrix.package }}/.bedrock-core/releases/${{ matrix.version }}
+          key: ${{ steps.verified.outputs.cache-primary-key }}
+      - name: Check the Asset Maps compiler
+        if: matrix.compiler
+        id: assets
+        continue-on-error: true
+        run: |
+          yarn prepare:types
+          yarn prepare:assets
+          yarn workspace @bedrock-core/asset-maps typecheck
+          yarn workspace @bedrock-core/asset-maps test
+      - name: Record compiler result
+        if: matrix.compiler
+        env:
+          ASSETS: ${{ steps.assets.outcome }}
+        run: printf '%s\n' "$ASSETS" > "$RUNNER_TEMP/minecraft-verified/compiler.txt"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: minecraft-verified-${{ matrix.package }}-${{ matrix.version }}
+          path: ${{ runner.temp }}/minecraft-verified
+          if-no-files-found: error
+          overwrite: true
+      - name: Attach generation evidence
+        if: ${{ !cancelled() && env.ACT != 'true' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: minecraft-reports-${{ matrix.package }}-${{ matrix.version }}
+          include-hidden-files: true
+          overwrite: true
+          path: |
+            packages/${{ matrix.package }}/.bedrock-core/releases/${{ matrix.version }}/dist
+            packages/${{ matrix.package }}/.bedrock-core/releases/${{ matrix.version }}/*.json
+            packages/${{ matrix.package }}/.bedrock-core/releases/${{ matrix.version }}/dist.patch
+          if-no-files-found: ignore
+
+  assemble:
+    needs: [prepare, generate]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      assets: ${{ steps.collect.outputs.assets }}
+      review: ${{ steps.collect.outputs.review }}
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: minecraft-package-plan
+          path: ${{ runner.temp }}/minecraft-plan
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: minecraft-verified-*
+          path: ${{ runner.temp }}/minecraft-verified
+      - name: Assemble verified archives and compatibility report
+        id: collect
+        run: |
+          shopt -s nullglob
+          candidate="$RUNNER_TEMP/minecraft-candidates"
+          reports=("$RUNNER_TEMP/minecraft-plan/packages.json")
+          archives=()
+          if [[ -f "$RUNNER_TEMP/minecraft-plan/discovery/packages.json" ]]; then
+            reports+=("$RUNNER_TEMP/minecraft-plan/discovery/packages.json")
+          fi
+          mkdir -p "$candidate"
+          assets=missing
+          for result in "$RUNNER_TEMP"/minecraft-verified/*; do
+            reports+=("$result/packages.json")
+            if [[ -f "$result/compiler.txt" ]]; then assets=$(cat "$result/compiler.txt"); fi
+            for archive in "$result"/*.tgz; do
+              cp "$archive" "$candidate/"
+              archives+=("$(basename "$archive")")
+            done
+          done
+          if [[ -f "$RUNNER_TEMP/minecraft-plan/candidate.bundle" ]]; then
+            cp "$RUNNER_TEMP/minecraft-plan/candidate.bundle" "$candidate/"
+          fi
+          available=$(jq -cn '$ARGS.positional' --args "${archives[@]}")
+          jq -s --argjson available "$available" 'reduce .[] as $report ({packages:{},pending:[],review:[]};
+            .packages *= $report.packages | .pending += $report.pending | .review += $report.review) |
+            .packages |= map_values(map_values(select(.file as $file | $available | index($file)))) |
+            .pending |= unique | .review |= unique' "${reports[@]}" > "$candidate/packages.json"
+          {
+            echo "assets=$assets"
+            echo "review=$(jq '.review | length > 0' "$candidate/packages.json")"
+          } >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
         with:
           name: minecraft-package-candidates
           path: ${{ runner.temp }}/minecraft-candidates
           if-no-files-found: error
-      - name: Attach generation evidence
-        id: evidence
-        if: ${{ !cancelled() && env.ACT != 'true' }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: minecraft-package-reports
-          include-hidden-files: true
-          path: |
-            packages/*/.bedrock-core/releases/*/dist
-            packages/*/.bedrock-core/releases/*/dist.patch
-            packages/*/.bedrock-core/releases/*/dist-diff.json
-            packages/*/.bedrock-core/releases/*/vanilla.json
-            packages/*/.bedrock-core/releases/*/creator-tools.json
-            packages/*/.bedrock-core/releases/*/audit-error.txt
-            packages/*/.bedrock-core/releases/*/audit.json
-            packages/*/.bedrock-core/releases/*/build.json
-            packages/asset-maps/.bedrock-core/releases/*/coverage-regressions.json
-            ${{ runner.temp }}/minecraft-candidates/**/*.json
-            .bds/logs/**/*.log
-          if-no-files-found: ignore
+          overwrite: true
 
   check:
-    needs: [resolve, generate]
+    needs: [resolve, prepare, assemble]
     name: ${{ matrix.name }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -330,7 +497,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ needs.generate.outputs.base }}
+          ref: ${{ needs.prepare.outputs.base }}
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/download-artifact@v8
@@ -339,7 +506,7 @@ jobs:
           path: ${{ runner.temp }}/minecraft-candidates
       - name: Check out the candidate
         env:
-          CANDIDATE: ${{ needs.generate.outputs.candidate }}
+          CANDIDATE: ${{ needs.prepare.outputs.candidate }}
         run: |
           if [[ -f "$RUNNER_TEMP/minecraft-candidates/candidate.bundle" ]]; then
             git fetch "$RUNNER_TEMP/minecraft-candidates/candidate.bundle" HEAD
@@ -413,16 +580,16 @@ jobs:
   gate:
     name: Minecraft package compatibility
     if: ${{ !cancelled() && needs.resolve.result != 'skipped' }}
-    needs: [resolve, generate, check]
+    needs: [resolve, assemble, check]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     defaults:
       run:
         working-directory: .
     env:
-      GENERATION: ${{ needs.generate.result }}
-      ASSETS: ${{ needs.generate.outputs.assets }}
-      REVIEW: ${{ needs.generate.outputs.review }}
+      GENERATION: ${{ needs.assemble.result }}
+      ASSETS: ${{ needs.assemble.outputs.assets }}
+      REVIEW: ${{ needs.assemble.outputs.review }}
       MATRIX: ${{ needs.check.result }}
     steps:
       - name: Require all checks and no unresolved candidate findings
@@ -431,9 +598,9 @@ jobs:
   propose:
     if: >-
       !cancelled() && github.event_name != 'pull_request' &&
-      needs.generate.result == 'success' &&
-      (needs.generate.outputs.propose == 'true' || (needs.gate.result == 'failure' && needs.generate.outputs.changed == 'true'))
-    needs: [generate, gate]
+      needs.assemble.result == 'success' &&
+      (needs.prepare.outputs.propose == 'true' || (needs.gate.result == 'failure' && needs.prepare.outputs.changed == 'true'))
+    needs: [prepare, assemble, gate]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     defaults:
@@ -443,7 +610,7 @@ jobs:
       - uses: actions/checkout@v7
         if: env.ACT != 'true'
         with:
-          ref: ${{ needs.generate.outputs.base }}
+          ref: ${{ needs.prepare.outputs.base }}
           fetch-depth: 0
           token: ${{ secrets.MINECRAFT_AUTOMATION_TOKEN }}
       - uses: actions/download-artifact@v8
@@ -456,11 +623,10 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.MINECRAFT_AUTOMATION_TOKEN }}
           BASE_BRANCH: ${{ github.event.repository.default_branch }}
-          BASE_SHA: ${{ needs.generate.outputs.base }}
-          PREVIOUS: ${{ needs.generate.outputs.previous }}
-          CANDIDATE: ${{ needs.generate.outputs.candidate }}
+          BASE_SHA: ${{ needs.prepare.outputs.base }}
+          PREVIOUS: ${{ needs.prepare.outputs.previous }}
+          CANDIDATE: ${{ needs.prepare.outputs.candidate }}
           READY: ${{ needs.gate.result == 'success' }}
-          EVIDENCE: ${{ needs.generate.outputs.evidence }}
         run: |
           current_base=$(git ls-remote origin "refs/heads/$BASE_BRANCH" | cut -f1)
           current_head=$(git ls-remote origin "refs/heads/$UPDATE_BRANCH" | cut -f1)
@@ -486,7 +652,7 @@ jobs:
             echo
             echo "[Compatibility run and per-target logs]($run)"
             echo
-            echo "[Generated distributions, diffs and audits]($EVIDENCE)"
+            echo "[Generated distributions, diffs and audits]($run#artifacts)"
             echo
             echo "Pinned package archives are attached to the compatibility run."
             echo

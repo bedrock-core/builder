@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { appendFile, copyFile, glob, mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
@@ -65,23 +66,30 @@ function basePins<T extends Pin>(base: string, pkg: PackageName): Record<string,
   return JSON.parse(execFileSync('git', ['show', base + ':packages/' + pkg + '/releases.json'], { encoding: 'utf8' })) as Record<string, T>;
 }
 
-async function recordArchive(directory: string, output: string, name: PackageName, version: string): Promise<Archive> {
-  const file = `bedrock-core-${name}-${version}.tgz`;
+function archive(name: PackageName, version: string): Archive {
+  return { file: `bedrock-core-${name}-${version}.tgz`, version };
+}
+
+async function copyArchive(directory: string, output: string, name: PackageName, version: string): Promise<void> {
+  const { file } = archive(name, version);
 
   await copyFile(path.join(output, file), path.join(directory, file));
-
-  return { file, version };
 }
 
 async function main(): Promise<void> {
   const { values } = parseArgs({ options: {
-    'output': { type: 'string' }, 'base': { type: 'string' }, 'verify-pins': { type: 'boolean' }, 'target': { type: 'string', default: 'both' },
+    'output': { type: 'string' }, 'base': { type: 'string' }, 'discover': { type: 'boolean' }, 'plan': { type: 'boolean' },
+    'target': { type: 'string', default: 'both' }, 'version': { type: 'string' },
     'schema-tag': { type: 'string' }, 'samples-tag': { type: 'string' }, 'creator-tools': { type: 'string' }, 'baseline-maps': { type: 'string' },
   } });
   const output = values.output, base = values.base;
 
   assert(output && base && /^[a-f0-9]{40}$/.test(base), 'Provide an artifact directory and a baseline commit');
   assert(['both', 'types', 'asset-maps'].includes(values.target), 'Invalid package selection');
+  const { version } = values;
+
+  assert(Number(Boolean(version)) + Number(Boolean(values.plan)) + Number(Boolean(values.discover)) === 1, 'Select discovery, planning, or one version to verify');
+  assert(!version || values.target !== 'both', 'Select a package to verify');
 
   if (values['samples-tag']) {
     assetVersion(values['samples-tag']);
@@ -90,12 +98,13 @@ async function main(): Promise<void> {
   const { include: targets } = JSON.parse(process.env.COMPATIBILITY_MATRIX ?? 'null') as { include: Target[] };
   const games = JSON.parse(process.env.MINECRAFT_GAMES ?? '[]') as Game[];
   const report: GenerationReport = { packages: {}, pending: [], review: [] };
-  const archives: Record<PackageName, Map<string, Archive>> = { 'bedrock-types': new Map(), 'asset-maps': new Map() };
+  let failed = false;
 
   const safe = async (label: string, work: () => Promise<unknown>): Promise<void> => {
     try {
       await work();
     } catch (error) {
+      failed = true;
       report.review.push(label + ' failed. See the generation log.');
       console.error(label, error);
     }
@@ -106,7 +115,7 @@ async function main(): Promise<void> {
 
   await mkdir(output, { recursive: true });
 
-  if (values.target !== 'asset-maps' && !values['verify-pins']) {
+  if (values.target !== 'asset-maps' && values.discover) {
     await safe('Bedrock Types discovery', async () => {
       const args = values['schema-tag']
         ? ['--tag', values['schema-tag']]
@@ -114,11 +123,11 @@ async function main(): Promise<void> {
             '--game', game.gameVersion + (game.gameChannel === 'preview' ? '-preview' : ''),
           ]);
 
-      run('packages/bedrock-types/src/update.ts', ...args);
+      run('packages/bedrock-types/src/update.ts', '--pins-only', ...args);
     });
   }
 
-  if (values.target !== 'types' && !values['verify-pins']) {
+  if (values.target !== 'types' && values.discover) {
     for (const game of values['samples-tag'] ? [{ gameChannel: releaseChannel(values['samples-tag']) }] : games) {
       const version = 'gameVersion' in game ? game.gameVersion : undefined;
       const label = version ?? values['samples-tag']!;
@@ -155,11 +164,16 @@ async function main(): Promise<void> {
     }
   }
 
+  if (values.discover) {
+    await writeFile(path.join(output, 'packages.json'), JSON.stringify(report, null, 2) + '\n');
+
+    return;
+  }
+
   const types = await readTypeReleases(), maps = await readMapReleases();
   const changedTypes = changed(types, baselineTypes), changedMaps = changed(maps, baselineMaps);
   const selectedTypes = new Set<string>(changedTypes);
   const selectedMaps = new Set<string>(changedMaps);
-  const selections: Record<string, Partial<Record<PackageName, string>>> = {};
 
   for (const target of targets) {
     const select = (pins: Record<string, Pin>): string | undefined =>
@@ -169,8 +183,6 @@ async function main(): Promise<void> {
       : select(types);
     const mapVersion = select(maps);
 
-    selections[target.id] = { 'bedrock-types': typeVersion, 'asset-maps': mapVersion };
-
     if (typeVersion) {
       selectedTypes.add(typeVersion);
     }
@@ -179,30 +191,72 @@ async function main(): Promise<void> {
       selectedMaps.add(mapVersion);
     }
 
-    if (target.apiChannel !== 'locked' && (!typeVersion || !mapVersion)) {
-      report.pending.push(`${target.id}: waiting for ${[!typeVersion && 'Bedrock Types', !mapVersion && 'Asset Maps'].filter(Boolean).join(' and ')}.`);
-    }
-  }
+    if (values.plan) {
+      report.packages[target.id] = {
+        'bedrock-types': typeVersion ? archive('bedrock-types', typeVersion) : undefined,
+        'asset-maps': mapVersion ? archive('asset-maps', mapVersion) : undefined,
+      };
 
-  for (const [pkg, versions, pins] of [
-    ['bedrock-types', changedTypes, types], ['asset-maps', changedMaps, maps],
-  ] as const) {
-    for (const version of versions) {
-      if (!targets.some(target => matches(target, pins[version]))) {
-        report.review.push(`${pkg} ${version} has no matching compatibility row yet.`);
+      if (target.apiChannel !== 'locked' && (!typeVersion || !mapVersion)) {
+        report.pending.push(`${target.id}: waiting for ${[!typeVersion && 'Bedrock Types', !mapVersion && 'Asset Maps'].filter(Boolean).join(' and ')}.`);
       }
     }
   }
 
-  for await (const input of glob('packages/asset-maps/data/releases/*/native-states.json')) {
-    const version = path.basename(path.dirname(input));
+  const assetBaseline = (release: string) => changedMaps.includes(release)
+    ? Object.hasOwn(baselineMaps, release) ? release : previous(baselineMaps, release)
+    : undefined;
 
-    if (!Object.hasOwn(maps, version)) {
-      report.review.push(`Asset Maps ${version} has a state capture awaiting release pins. See the Asset Maps discovery report.`);
+  if (values.plan) {
+    const include = [];
+    const compilerPackage = selectedMaps.size ? 'asset-maps' : 'bedrock-types';
+
+    for (const [pkg, selected, versions, pins, baselinePins] of [
+      ['bedrock-types', selectedTypes, changedTypes, types, baselineTypes], ['asset-maps', selectedMaps, changedMaps, maps, baselineMaps],
+    ] as const) {
+      for (const version of selected) {
+        const updated = versions.includes(version);
+        const baseline = pkg === 'asset-maps' ? assetBaseline(version) : updated ? previous(baselineTypes, version) : undefined;
+        // Asset Maps compares against the authored inputs on the base branch.
+        const baselineTree = pkg === 'asset-maps' && baseline
+          ? execFileSync('git', ['rev-parse', `${base}:packages/asset-maps`], { encoding: 'utf8' }).trim()
+          : undefined;
+        const inputs = [pins[version], updated, baseline, baseline && (pkg === 'asset-maps' ? baselinePins[baseline] : types[baseline]), baselineTree];
+        const pin = createHash('sha256').update(JSON.stringify(inputs)).digest('hex');
+
+        include.push({
+          package: pkg, version, pin,
+          compiler: pkg === compilerPackage && version === selected.values().next().value,
+          creatorTools: pkg === 'bedrock-types' && updated,
+        });
+
+        if (updated && !targets.some(target => matches(target, pins[version]))) {
+          report.review.push(`${pkg} ${version} has no matching compatibility row yet.`);
+        }
+      }
     }
+
+    for await (const input of glob('packages/asset-maps/data/releases/*/native-states.json')) {
+      const version = path.basename(path.dirname(input));
+
+      if (!Object.hasOwn(maps, version)) {
+        report.review.push(`Asset Maps ${version} has a state capture awaiting release pins. See the Asset Maps discovery report.`);
+      }
+    }
+
+    assert(include.length, 'No pinned releases to verify');
+    await writeFile(path.join(output, 'packages.json'), JSON.stringify(report, null, 2) + '\n');
+
+    if (process.env.GITHUB_OUTPUT) {
+      await appendFile(process.env.GITHUB_OUTPUT, 'matrix=' + JSON.stringify({ include }) + '\n');
+    }
+
+    return;
   }
 
-  for (const version of selectedTypes) {
+  assert(version && (values.target === 'types' ? selectedTypes : selectedMaps).has(version), 'Version is outside the generation plan');
+
+  if (values.target === 'types') {
     await safe('Bedrock Types ' + version, async () => {
       const updated = changedTypes.includes(version);
       const audit = await auditRelease(version, updated ? values['creator-tools'] : undefined);
@@ -217,17 +271,17 @@ async function main(): Promise<void> {
       }
 
       run('packages/bedrock-types/src/pack.ts', version);
-      archives['bedrock-types'].set(version, await recordArchive(output, path.join(reportsRoot, version), 'bedrock-types', version));
+      await copyArchive(output, path.join(reportsRoot, version), 'bedrock-types', version);
     });
   }
 
-  for (const version of selectedMaps) {
+  if (values.target === 'asset-maps') {
     await safe('Asset Maps ' + version, async () => {
       const built = await buildAssetMaps({ version });
 
       await buildAssetMaps({ version, offline: true, check: true });
       const candidate = await auditMaps({ version, offline: true });
-      const baseline = changedMaps.includes(version) && (Object.hasOwn(baselineMaps, version) ? version : previous(baselineMaps, version));
+      const baseline = assetBaseline(version);
 
       if (baseline) {
         const baselinePath = values['baseline-maps'];
@@ -252,17 +306,8 @@ async function main(): Promise<void> {
       }
 
       run('packages/asset-maps/src/pack.ts', version, '--offline');
-      archives['asset-maps'].set(version, await recordArchive(output, path.dirname(releaseOutput(version)), 'asset-maps', version));
+      await copyArchive(output, path.dirname(releaseOutput(version)), 'asset-maps', version);
     });
-  }
-
-  for (const { id } of targets) {
-    const versions = selections[id];
-
-    report.packages[id] = {
-      'bedrock-types': archives['bedrock-types'].get(versions['bedrock-types'] ?? ''),
-      'asset-maps': archives['asset-maps'].get(versions['asset-maps'] ?? ''),
-    };
   }
 
   await writeFile(path.join(output, 'packages.json'), JSON.stringify(report, null, 2) + '\n');
@@ -273,7 +318,7 @@ async function main(): Promise<void> {
   }
 
   if (process.env.GITHUB_OUTPUT) {
-    await appendFile(process.env.GITHUB_OUTPUT, 'review=' + Boolean(report.review.length) + '\n');
+    await appendFile(process.env.GITHUB_OUTPUT, 'cacheable=' + !failed + '\n');
   }
 
   console.info(summary);

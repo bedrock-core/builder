@@ -69,7 +69,7 @@ function samplesPin(sample: UpstreamRelease | undefined): Pick<TypeRelease, 'sam
 const published = (release: UpstreamRelease): boolean => !release.draft && releaseTag.test(release.tag_name)
   && release.prerelease === release.tag_name.endsWith('-preview');
 const { values } = parseArgs({
-  options: { tag: { type: 'string' }, game: { type: 'string', multiple: true } },
+  options: { 'tag': { type: 'string' }, 'game': { type: 'string', multiple: true }, 'pins-only': { type: 'boolean' } },
 });
 
 if ((values.tag && (values.game || !releaseTag.test(values.tag))) || values.game?.some(game => !releaseTag.test('v' + game))) {
@@ -180,7 +180,7 @@ if (!versions.length) {
 
   await writeFile(releasesFile, JSON.stringify(Object.fromEntries(ordered.map(version => [version, releases[version]])), null, 2) + '\n');
 
-  for (const version of versions) {
+  for (const version of values['pins-only'] ? [] : versions) {
     const pin = additions[version];
     const schema = `[${pin.schemaCommit.slice(0, 12)}](https://github.com/Mojang/bedrock-schemas/commit/${pin.schemaCommit})`;
     const sources = `| ${version} | ${pin.schemaVersion} (${schema}) | ${pin.samplesTag} |`;
