@@ -3,7 +3,9 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { auditRelease } from './audit.ts';
 import { diffReleases } from './diff.ts';
-import { compareVersions, readReleases, releasesFile, reportsRoot, releaseTag, type TypeRelease } from './releases.ts';
+import { findSchemaCommits, historyPageSize, type SchemaManifest, type SchemaTag } from './inputs/schema-history.ts';
+import { downloadSchemaCommit, schemaIntegrity } from './inputs/sdk.ts';
+import { compareVersions, readReleases, releasesFile, reportsRoot, releaseTag, sdkVersionForTag, validateRelease, type TypeRelease } from './releases.ts';
 
 interface UpstreamRelease {
   tag_name: string;
@@ -12,17 +14,19 @@ interface UpstreamRelease {
   assets: { name: string; digest?: string; browser_download_url: string }[];
 }
 
-interface Sdk {
-  gitHead?: string;
-  dist?: { integrity?: string };
-}
+async function github<T>(repository: 'bedrock-schemas' | 'bedrock-samples', request: string): Promise<T>;
+async function github<T>(repository: 'bedrock-schemas' | 'bedrock-samples', request: string, allowMissing: true): Promise<T | undefined>;
 
-async function github<T>(repository: 'bedrock-schemas' | 'bedrock-samples', request: string): Promise<T> {
+async function github<T>(repository: 'bedrock-schemas' | 'bedrock-samples', request: string, allowMissing = false): Promise<T | undefined> {
   const token = process.env.GITHUB_TOKEN;
   const response = await fetch(`https://api.github.com/repos/Mojang/${repository}/${request}`, {
     headers: { Accept: 'application/vnd.github+json', ...(token ? { Authorization: 'Bearer ' + token } : {}) },
     signal: AbortSignal.timeout(30000),
   });
+
+  if (allowMissing && response.status === 404) {
+    return undefined;
+  }
 
   if (!response.ok) {
     throw new Error(`Mojang ${repository} ${request} returned HTTP ${response.status}`);
@@ -31,18 +35,35 @@ async function github<T>(repository: 'bedrock-schemas' | 'bedrock-samples', requ
   return await response.json() as T;
 }
 
-async function sdkVersion(version: string): Promise<Sdk | undefined> {
-  const response = await fetch(`https://registry.npmjs.org/@minecraft%2Fbedrock-schemas/${version}`, { signal: AbortSignal.timeout(30000) });
+async function schemaManifest(commit: string): Promise<SchemaManifest | undefined> {
+  const response = await fetch(`https://raw.githubusercontent.com/Mojang/bedrock-schemas/${commit}/package.json`, {
+    signal: AbortSignal.timeout(30000),
+  });
 
   if (response.status === 404) {
     return undefined;
   }
 
   if (!response.ok) {
-    throw new Error(`Mojang schema SDK ${version} returned HTTP ${response.status}`);
+    throw new Error(`Mojang schema manifest ${commit} returned HTTP ${response.status}`);
   }
 
-  return await response.json() as Sdk;
+  return await response.json() as SchemaManifest;
+}
+
+function samplesPin(sample: UpstreamRelease | undefined): Pick<TypeRelease, 'samplesTag' | 'samplesSha256'> | undefined {
+  if (!sample) {
+    return undefined;
+  }
+
+  const tag = sample.tag_name;
+  const filename = `bedrock-samples-${tag}-full.zip`;
+  const asset = sample.assets.find(asset => asset.name === filename);
+  const sha256 = /^sha256:([a-f0-9]{64})$/.exec(asset?.digest ?? '')?.[1];
+
+  if (sha256 && asset?.browser_download_url === `https://github.com/Mojang/bedrock-samples/releases/download/${tag}/${filename}`) {
+    return { samplesTag: tag, samplesSha256: sha256 };
+  }
 }
 
 const published = (release: UpstreamRelease): boolean => !release.draft && releaseTag.test(release.tag_name)
@@ -51,35 +72,25 @@ const { values } = parseArgs({
   options: { tag: { type: 'string' }, game: { type: 'string', multiple: true } },
 });
 
-if ((values.tag && !releaseTag.test(values.tag)) || values.game?.some(game => !releaseTag.test('v' + game))) {
+if ((values.tag && (values.game || !releaseTag.test(values.tag))) || values.game?.some(game => !releaseTag.test('v' + game))) {
   throw new Error('Use a Mojang release tag or a four-part game version with the Preview suffix where applicable.');
 }
 
-const games = values.game?.map((game) => {
+const games = (values.game ?? (values.tag ? [values.tag.slice(1)] : undefined))?.map((game) => {
   const [, line, , preview] = releaseTag.exec('v' + game)!;
   const [edition, year, drop] = line.split('.').map(Number);
 
   return { tag: 'v' + game, line: [edition, year, Math.floor(drop / 10) * 10].join('.'), preview: Boolean(preview) };
 });
 
-const matches = (release: UpstreamRelease): boolean => {
-  const [, line, , preview] = releaseTag.exec(release.tag_name)!;
-
-  return games ? games.some(game => preview ? game.tag === release.tag_name : !game.preview && game.line === line) : Boolean(values.tag || !preview);
-};
-
 const pins = await readReleases();
-const recent = 'releases?per_page=100';
-const [schemas, samples] = await Promise.all([
-  values.tag
-    ? github<UpstreamRelease>('bedrock-schemas', 'releases/tags/' + values.tag).then(release => [release])
-    : github<UpstreamRelease[]>('bedrock-schemas', recent),
-  github<UpstreamRelease[]>('bedrock-samples', recent),
-]);
-const sampleReleases = samples.filter(published).sort((left, right) => compareVersions(right.tag_name, left.tag_name));
-const additions: Record<string, TypeRelease> = {};
-const eligible = schemas.filter(published).filter(matches);
-const reviewedSdks = new Set(Object.values(pins).map(pin => pin.schemaVersion));
+const samples = await github<UpstreamRelease[]>('bedrock-samples', 'releases?per_page=100');
+const historicalTags = new Set(games?.filter(game => (game.preview || values.tag) && !samples.some(sample => sample.tag_name === game.tag))
+  .map(game => game.tag));
+const historicalSamples = await Promise.all([...historicalTags].map(tag => github<UpstreamRelease>('bedrock-samples', 'releases/tags/' + tag, true)));
+const sampleReleases = [...samples, ...historicalSamples.filter(sample => sample !== undefined)].filter(published)
+  .sort((left, right) => compareVersions(right.tag_name, left.tag_name));
+const reviewedSamples = new Set(Object.values(pins).map(pin => pin.samplesTag));
 const newestStable = Object.keys(pins).filter(version => !version.endsWith('-preview')).sort(compareVersions).at(-1);
 
 async function waiting(message: string): Promise<void> {
@@ -90,53 +101,63 @@ async function waiting(message: string): Promise<void> {
   }
 }
 
-for (const game of games ?? []) {
-  if (!eligible.some(release => game.preview
-    ? release.tag_name === game.tag
-    : !release.prerelease && releaseTag.exec(release.tag_name)![1] === game.line)) {
-    await waiting('Waiting for Mojang schemas for ' + (game.preview ? game.tag : game.line) + '.');
+const requestedSamples = games
+  ? games.map(game => sampleReleases.find(sample => game.preview || values.tag
+      ? sample.tag_name === game.tag
+      : !sample.prerelease && releaseTag.exec(sample.tag_name)![1] === game.line && compareVersions(sample.tag_name, game.tag) <= 0))
+  : [sampleReleases.find(sample => !sample.prerelease), sampleReleases.find(sample => sample.prerelease)];
+const snapshots = new Map<string, Pick<TypeRelease, 'samplesTag' | 'samplesSha256'>>();
+
+for (const [index, sample] of requestedSamples.entries()) {
+  if (!sample) {
+    const request = games?.[index];
+
+    if (request) {
+      await waiting(`Waiting for a Samples release matching ${request.tag}.`);
+    }
+
+    continue;
   }
+
+  const version = sample.tag_name.slice(3);
+
+  if (reviewedSamples.has(sample.tag_name) || Object.hasOwn(pins, version)
+    || (!games && !sample.prerelease && newestStable && compareVersions(version, newestStable) <= 0)) {
+    continue;
+  }
+
+  const source = samplesPin(sample);
+
+  if (!source) {
+    await waiting(`Waiting for a checksummed Samples archive for ${sample.tag_name}.`);
+    continue;
+  }
+
+  snapshots.set(version, source);
 }
 
-for (const schema of eligible) {
-  const tag = schema.tag_name;
-  const version = tag.slice(3);
-  const [, track, build, preview] = releaseTag.exec(tag)!;
-  const sdkRelease = preview ? track + '-beta.' + build : track;
+const commits = await findSchemaCommits([...snapshots.values()].map(source => sdkVersionForTag(source.samplesTag)), async (ref, page) => {
+  const entries = await github<{ sha: string }[]>('bedrock-schemas', `commits?sha=${ref}&per_page=${historyPageSize}&page=${page}`);
 
-  if (reviewedSdks.has(sdkRelease)
-    || (!games && !values.tag && !preview && newestStable && compareVersions(version, newestStable) <= 0)) {
-    continue;
-  }
+  return entries.map(entry => entry.sha);
+}, schemaManifest, page => github<SchemaTag[]>('bedrock-schemas', `tags?per_page=${historyPageSize}&page=${page}`));
 
-  const sample = sampleReleases.find(release => release.tag_name === tag)
-    ?? (!preview ? sampleReleases.find(release => !release.prerelease && releaseTag.exec(release.tag_name)![1] === track) : undefined);
-  const sampleTag = sample?.tag_name;
-  const filename = `bedrock-samples-${sampleTag}-full.zip`;
-  const asset = sample?.assets.find(asset => asset.name === filename);
-  const sha256 = /^sha256:([a-f0-9]{64})$/.exec(asset?.digest ?? '')?.[1];
+const additions: Record<string, TypeRelease> = {};
 
-  if (!sampleTag || !sha256 || asset?.browser_download_url !== `https://github.com/Mojang/bedrock-samples/releases/download/${sampleTag}/${filename}`) {
-    await waiting(`Waiting for a checksummed Samples archive for ${tag}.`);
-    continue;
-  }
+for (const [version, source] of snapshots) {
+  const schemaVersion = sdkVersionForTag(source.samplesTag);
+  const schemaCommit = commits.get(schemaVersion);
 
-  const [sdk, commit] = await Promise.all([sdkVersion(sdkRelease), github<{ sha: string }>('bedrock-schemas', 'commits/' + tag)]);
-
-  if (sdk?.gitHead !== commit.sha || !/^sha512-[a-zA-Z0-9+/]{86}==$/.test(sdk.dist?.integrity ?? '')) {
-    await waiting(`Waiting for npm SDK ${sdkRelease} from the commit tagged ${tag}.`);
+  if (!schemaCommit) {
+    await waiting(`Waiting for Mojang schemas ${schemaVersion} for ${source.samplesTag}.`);
     continue;
   }
 
   additions[version] = {
-    schemaTag: tag,
-    schemaVersion: sdkRelease,
-    schemaCommit: commit.sha,
-    schemaIntegrity: sdk.dist!.integrity!,
-    samplesTag: sampleTag,
-    samplesSha256: sha256,
+    schemaVersion, schemaCommit,
+    schemaIntegrity: schemaIntegrity(await downloadSchemaCommit(schemaCommit)),
+    ...source,
   };
-  reviewedSdks.add(sdkRelease);
 }
 
 const versions = Object.keys(additions).sort(compareVersions);
@@ -153,11 +174,16 @@ if (!versions.length) {
   const ordered = Object.keys(releases).sort(compareVersions);
   const summary = ['| Types version | Schema SDK | Bedrock samples | New findings | Dist files changed |', '| --- | --- | --- | ---: | ---: |'];
 
+  for (const version of versions) {
+    validateRelease(version, additions[version]);
+  }
+
   await writeFile(releasesFile, JSON.stringify(Object.fromEntries(ordered.map(version => [version, releases[version]])), null, 2) + '\n');
 
   for (const version of versions) {
     const pin = additions[version];
-    const sources = `| ${version} | ${pin.schemaVersion} (${pin.schemaTag}) | ${pin.samplesTag} |`;
+    const schema = `[${pin.schemaCommit.slice(0, 12)}](https://github.com/Mojang/bedrock-schemas/commit/${pin.schemaCommit})`;
+    const sources = `| ${version} | ${pin.schemaVersion} (${schema}) | ${pin.samplesTag} |`;
 
     try {
       const audit = await auditRelease(version);

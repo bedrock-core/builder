@@ -37,7 +37,7 @@ on:
         description: Audit one reviewed Asset Maps version. Leave empty for all.
         type: string
       schema_tag:
-        description: Discover a specific Mojang schema tag for Types.
+        description: Discover Types for a specific Mojang Samples release tag.
         type: string
       samples_tag:
         description: Discover a specific Mojang Samples tag for Asset Maps.
@@ -201,7 +201,16 @@ jobs:
 
           if [[ "$GITHUB_EVENT_NAME" != 'pull_request' && -n "$previous" ]]; then
             git switch -c minecraft-candidate "$previous"
-            git merge --no-edit "$base"
+            if ! git merge --no-edit "$base"; then
+              git rev-parse --verify --quiet MERGE_HEAD >/dev/null
+              if [[ "$(git diff --name-only --diff-filter=U)" != 'sources.json' ]]; then
+                exit 1
+              fi
+
+              # The source watchers are defined by the base branch and refreshed by Renovate.
+              git restore --source="$base" --staged --worktree -- sources.json
+              git commit --no-edit
+            fi
           else
             git switch -c minecraft-candidate
           fi

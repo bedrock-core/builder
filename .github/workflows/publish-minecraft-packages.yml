@@ -36,7 +36,6 @@ jobs:
       - name: Audit, verify and publish Bedrock Types
         env:
           VERSION: ${{ inputs.types_version }}
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: node packages/bedrock-types/src/pack.ts "$VERSION" --publish
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
