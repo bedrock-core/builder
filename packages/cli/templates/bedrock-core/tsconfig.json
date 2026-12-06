@@ -30,6 +30,7 @@
 		"packs/BP/ui/**/*",
 		"packs/BP/blocks/**/*",
 		"packs/BP/entities/**/*",
+		"packs/BP/loot_tables/**/*",
 		"packs/BP/i18n/**/*",
 		".bedrock-core/generated/**/*.d.ts"
 	],
