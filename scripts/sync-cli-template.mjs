@@ -44,6 +44,7 @@ export function syncCliTemplate(root = repository, uiRoot = resolve(root, '../ui
     '@bedrock-core/i18n': read(resolve(root, '../server/packages/i18n/package.json')).version,
     '@bedrock-core/observable': read(resolve(root, '../server/packages/observable/package.json')).version,
     '@bedrock-core/server': read(resolve(root, '../server/package.json')).version,
+    '@bedrock-core/server-runtime': read(resolve(root, '../server/packages/server-runtime/package.json')).version,
   };
 
   if (typeof render.header?.uuid !== 'string' || typeof render.header?.version !== 'string') {

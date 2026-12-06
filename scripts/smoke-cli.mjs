@@ -203,6 +203,7 @@ try {
 
     if (preset !== 'full') {
       script('build');
+      assert.ok(!existsSync(join(project, 'packs/BP/loot_tables')));
       assert.equal(pkg.scripts['build:optimized'], 'bc-builder build config.json build-optimized && bc-bds optimize --packs build/production --out dist');
       const require = createRequire(join(project, 'package.json'));
       const { runBuild } = await import(pathToFileURL(require.resolve('@bedrock-core/builder/runner')));
@@ -255,6 +256,11 @@ try {
     const namespace = json(join(project, 'packs/BP/manifest.json')).namespace;
 
     assert.ok(typeof namespace === 'string' && namespace.length > 0, 'The authored behavior pack declares its namespace');
+    const dummy = json(join(releaseBp, 'entities/training_dummy.entity.json'));
+    const lootPath = dummy['minecraft:entity'].components['minecraft:loot'].table;
+
+    assert.equal(lootPath, `loot_tables/${namespace}_training_dummy.json`);
+    assert.equal(json(join(releaseBp, lootPath)).pools[0].entries[0].name, 'minecraft:copper_ingot');
     const screens = join(project, 'build', `${name}_rp`, 'ui/core-ui/screens', namespace);
     const controls = [];
 

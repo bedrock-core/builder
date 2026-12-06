@@ -23,6 +23,7 @@ export default {
       'minecraft:nameable': {},
       'minecraft:collision_box': { width: 0.6, height: 1.8 },
       'minecraft:physics': {},
+      'minecraft:loot': { table: `loot_tables/${manifest.namespace}_training_dummy.json` },
     },
   },
 } satisfies EntityDocument;

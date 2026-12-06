@@ -32,6 +32,7 @@ test('template synchronization follows each owning package and keeps Navigation 
     ['apps/packages/guides/package.json', '0.3.0'],
     ['server/packages/i18n/package.json', '0.2.0'],
     ['server/packages/observable/package.json', '1.1.0'],
+    ['server/packages/server-runtime/package.json', '0.2.2'],
     ['server/package.json', '0.2.1'],
     ['bds-runner/package.json', '0.2.0'],
   ]) { put(file, { version, ...file === 'ui/package.json' ? { peerDependencies: { 'eslint': '^10.3.0', 'eslint-plugin-react-hooks': '7.1.1' } } : {} }); }
@@ -57,6 +58,7 @@ test('template synchronization follows each owning package and keeps Navigation 
   assert.equal(pkg.dependencies['@bedrock-core/guides'], '^0.3.0');
   assert.equal(pkg.dependencies['@bedrock-core/observable'], '^1.1.0');
   assert.equal(pkg.dependencies['@bedrock-core/server'], '^0.2.1');
+  assert.equal(pkg.dependencies['@bedrock-core/server-runtime'], '^0.2.2');
   assert.equal(pkg.devDependencies['@bedrock-core/bds-runner'], '^0.2.0');
   assert.equal(pkg.devDependencies['@bedrock-core/builder-generator'], '0.2.0');
   assert.equal(pkg.devDependencies['@bedrock-core/bedrock-types'], '~26.50.5');
