@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import type { ContentDiagnostic, ContentPack } from './index.ts';
+import type { ContentDiagnostic, ContentPack } from './content.ts';
 
 export interface CreatorToolsValidationOptions {
   mode: 'warn' | 'strict';

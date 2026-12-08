@@ -11,11 +11,6 @@
   "engines": {
     "node": ">=26.13.0"
   },
-  "dependencies": {
-    "@bedrock-core/builder-bundler": "workspace:*",
-    "@bedrock-core/builder-plugin": "workspace:*",
-    "typescript-native": "npm:typescript@7.1.0-beta"
-  },
   "license": "MIT",
   "files": [
     "dist/**",
@@ -43,5 +38,11 @@
     "type": "git",
     "url": "git+https://github.com/bedrock-core/builder.git",
     "directory": "packages/generator"
+  },
+  "peerDependencies": {
+    "@bedrock-core/builder": "*"
+  },
+  "devDependencies": {
+    "@bedrock-core/builder": "link:../../../neobuilder"
   }
 }

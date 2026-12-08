@@ -1,145 +1,71 @@
-import { unlink } from 'node:fs/promises';
-import path from 'node:path';
-import { fingerprint, generatedAliases, type BuildContext, type BuildDetection, type BuildStepResult } from '@bedrock-core/builder-plugin';
-import { compilerVersion } from '@bedrock-core/builder-bundler';
-import { compileModule, compilerFingerprint, moduleNamesFor } from '@bedrock-core/builder-bundler/compile';
-import { templateFiles } from './selection.ts';
-import { generateTemplates, type JsonFormatting } from './index.ts';
+import type { Artifact, BuildPlugin, FileContext, FileRef, JsonFormatting, PluginApi } from '@bedrock-core/builder';
+import { declaration, evaluateTemplate, source } from './evaluate.ts';
 
 export interface GeneratorSettings {
   include?: string | string[];
   exclude?: string | string[];
-  pretty?: JsonFormatting | false;
   tsconfig?: string;
-  generatedImports?: Record<string, string>;
+  generatedImports?: Readonly<Record<string, string>>;
+  pretty?: JsonFormatting | false;
+  /** Persist generated results for templates that depend only on observed inputs. */
+  cache?: boolean;
 }
 
-function within(root: string, file: string): boolean {
-  const relative = path.relative(root, file);
+const reserved = /^(?:scripts|guides|i18n)\//;
+const resourceSource = /^(?:ui|texts)\/.*(?<!\.json)\.tsx?$/;
 
-  return relative !== '' && relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+function hasDefaultExport(parseSync: PluginApi['javascript']['parseSync'], file: string, text: string): boolean {
+  return parseSync(file, text).program.body.some(node =>
+    (node.type === 'ExportDefaultDeclaration' && node.declaration.type !== 'TSInterfaceDeclaration')
+    || (node.type === 'ExportNamedDeclaration' && node.exportKind !== 'type'
+      && node.specifiers.some(specifier => specifier.exported.type === 'Identifier'
+        ? specifier.exported.name === 'default'
+        : specifier.exported.value === 'default')));
 }
 
-function projectPath(root: string, file: string): string {
-  return path.relative(root, file).replaceAll('\\', '/');
-}
+async function generate(file: FileRef, context: FileContext, settings: GeneratorSettings, parseSync: PluginApi['javascript']['parseSync']): Promise<Artifact[] | undefined> {
+  if (declaration.test(file.path) || reserved.test(file.path)
+    || (context.pack.kind === 'resource' && resourceSource.test(file.path))) {
+    return undefined;
+  }
 
-/** Discover templates only in configured packs and register their emitted JSON. */
-export async function run(context: BuildContext, settings: GeneratorSettings): Promise<BuildStepResult> {
-  const files = await templateFiles(context, settings);
+  if (!source.test(file.path)) {
+    throw new Error('Template must be a TS/JS source file inside its project: ' + file.path);
+  }
 
-  const aliases = generatedAliases(context, settings.generatedImports);
-  const implementation = await fingerprint(['plugin', 'index', 'category', 'deterministic', 'selection'].map(file => new URL(`./${file}.${new URL(import.meta.url).pathname.endsWith('.ts') ? 'ts' : 'js'}`, import.meta.url))) + await compilerFingerprint();
-  let cached = 0;
-  let compiled = 0;
-  let modulesReused = 0;
-  const result = await generateTemplates({
-    root: context.stagedRoot,
-    files,
-    dependencyRoot: context.projectRoot,
-    aliases,
-    tsconfig: settings.tsconfig,
-    pretty: settings.pretty,
-    signal: context.signal,
-    async compile(options) {
-      const result = await compileModule(context, options);
+  if (settings.include === undefined && !hasDefaultExport(parseSync, file.path, await context.readText(file))) {
+    return undefined;
+  }
 
-      if (result.cached) {
-        modulesReused++;
-      } else {
-        compiled++;
-      }
-
-      return result;
-    },
-    async reuse(source, evaluate) {
-      const output = await context.reuse(projectPath(context.stagedRoot, source), {
-        inputs: [source],
-        key: {
-          implementation,
-          compilerVersion,
-          moduleNames: moduleNamesFor(context, source),
-          nodePath: process.env.NODE_PATH ?? '',
-          pretty: settings.pretty ?? false,
-          tsconfig: settings.tsconfig ?? null,
-          aliases: Object.fromEntries(Object.entries(aliases).map(([name, file]) => [name, path.relative(context.stagedRoot, file)])),
-        },
-        async run() {
-          const result = await evaluate();
-
-          return {
-            value: {
-              documents: result.documents.map(document => ({
-                path: path.relative(context.stagedRoot, document.path),
-                source: path.relative(context.stagedRoot, document.source),
-                content: document.content,
-                ...(document.category ? { category: document.category } : {}),
-              })),
-              inputs: result.inputs.map(file => path.relative(context.stagedRoot, file)),
-              watchFiles: result.watchFiles.map(file => path.relative(context.stagedRoot, file)),
-            },
-            inputs: [...result.inputs, ...result.watchFiles],
-            cache: result.cacheable,
-          };
-        },
-      });
-
-      if (output.cached) {
-        cached++;
-      }
-
-      return {
-        documents: output.value.documents.map(document => ({
-          ...document,
-          path: path.resolve(context.stagedRoot, document.path),
-          source: path.resolve(context.stagedRoot, document.source),
-          value: JSON.parse(document.content),
-        })),
-        inputs: output.value.inputs.map(file => path.resolve(context.stagedRoot, file)),
-        watchFiles: output.value.watchFiles.map(file => path.resolve(context.stagedRoot, file)),
-        cacheable: true,
-      };
-    },
+  const { documents, inputs } = await evaluateTemplate(file, context.evaluateModule, {
+    tsconfig: settings.tsconfig, generatedImports: settings.generatedImports,
   });
 
-  for (const input of result.inputs) {
-    if (within(context.stagedRoot, input)) {
-      context.registerDependency(path.join(context.projectRoot, path.relative(context.stagedRoot, input)));
-    } else if (!within(context.generatedDir, input)) {
-      context.registerDependency(input);
-    }
-  }
+  context.consume(inputs.filter(path => /\.(?:ts|tsx|mts|cts)$/.test(path)));
 
-  for (const document of result.documents) {
-    const pack = Object.entries(context.packs).find(([, directory]) => within(directory, document.path))!;
-    const relative = projectPath(pack[1], document.path);
+  return documents.map(document => ({ ...document, kind: 'json', pack: context.pack.id,
+    id: 'generator:' + context.pack.id + ':' + document.path, pretty: settings.pretty ?? context.pretty ?? false }));
+}
 
-    await context.registerArtifact(`generator:${pack[0]}:${relative}`, document.path);
-  }
-
-  const authoringInputs = new Set([...result.templates, ...result.inputs.filter(input => /\.(?:ts|tsx|mts|cts)$/.test(input))]);
-
-  for (const input of authoringInputs) {
-    if (!Object.values(context.packs).some(directory => within(directory, input))) {
-      continue;
-    }
-
-    if (context.excludeFromExport) {
-      context.excludeFromExport(input);
-    } else if (result.templates.includes(input)) {
-      await unlink(input);
-    }
-  }
-
+export function generator(settings: GeneratorSettings = {}): BuildPlugin {
   return {
-    cached: cached === files.length,
-    reason: `${compiled} compiled, ${modulesReused} compiled modules reused; ${files.length - cached} evaluated, ${cached} outputs reused`,
+    name: 'generator',
+    setup(api) {
+      api.file({
+        include: settings.include ?? '**/*.ts',
+        exclude: settings.exclude,
+        projectRelative: true,
+        requirePackInputs: settings.include !== undefined,
+        replaceJson: true,
+        cache: settings.cache ? JSON.stringify(['generator-v1', settings]) : undefined,
+        schedule: pack => ({
+          imports: Object.values(settings.generatedImports ?? {}),
+          producesPrefixes: ['generator:' + pack.id + ':'],
+        }),
+        transform: (file, context) => generate(file, context, settings, api.javascript.parseSync),
+      });
+    },
   };
 }
 
-/** Detect templates using the same selection rules as execution. */
-export async function detect(context: BuildContext, settings: GeneratorSettings = {}): Promise<BuildDetection> {
-  const needed = (await templateFiles(context, settings)).length > 0;
-
-  return { needed, reason: `${needed ? 'Found' : 'No'} TypeScript templates outside pack scripts` };
-}
+export default generator;

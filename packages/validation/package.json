@@ -4,7 +4,8 @@
   "type": "module",
   "description": "Standalone pack content validation against native Bedrock document types",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./content": "./src/content.ts"
   },
   "engines": {
     "node": ">=26.13.0"
@@ -25,6 +26,10 @@
       ".": {
         "types": "./dist/src/index.d.ts",
         "default": "./dist/src/index.js"
+      },
+      "./content": {
+        "types": "./dist/src/content.d.ts",
+        "default": "./dist/src/content.js"
       }
     },
     "access": "public"
@@ -33,5 +38,16 @@
     "type": "git",
     "url": "git+https://github.com/bedrock-core/builder.git",
     "directory": "packages/validation"
+  },
+  "peerDependencies": {
+    "@bedrock-core/builder": "*"
+  },
+  "peerDependenciesMeta": {
+    "@bedrock-core/builder": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@bedrock-core/builder": "link:../../../neobuilder"
   }
 }

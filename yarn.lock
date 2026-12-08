@@ -59,9 +59,9 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@bedrock-core/builder-generator@workspace:packages/generator"
   dependencies:
-    "@bedrock-core/builder-bundler": "workspace:*"
-    "@bedrock-core/builder-plugin": "workspace:*"
-    typescript-native: "npm:typescript@7.1.0-beta"
+    "@bedrock-core/builder": "link:../../../neobuilder"
+  peerDependencies:
+    "@bedrock-core/builder": "*"
   languageName: unknown
   linkType: soft
 
@@ -127,9 +127,27 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@bedrock-core/builder-validation@workspace:packages/validation"
   dependencies:
+    "@bedrock-core/builder": "link:../../../neobuilder"
     "@bedrock-core/bedrock-types": "workspace:*"
     jsonc-parser: "npm:3.3.1"
     typescript-native: "npm:typescript@7.1.0-beta"
+  peerDependencies:
+    "@bedrock-core/builder": "*"
+  peerDependenciesMeta:
+    "@bedrock-core/builder":
+      optional: true
+  languageName: unknown
+  linkType: soft
+
+"@bedrock-core/builder@link:../../../neobuilder::locator=%40bedrock-core%2Fbuilder-generator%40workspace%3Apackages%2Fgenerator":
+  version: 0.0.0-use.local
+  resolution: "@bedrock-core/builder@link:../../../neobuilder::locator=%40bedrock-core%2Fbuilder-generator%40workspace%3Apackages%2Fgenerator"
+  languageName: unknown
+  linkType: soft
+
+"@bedrock-core/builder@link:../../../neobuilder::locator=%40bedrock-core%2Fbuilder-validation%40workspace%3Apackages%2Fvalidation":
+  version: 0.0.0-use.local
+  resolution: "@bedrock-core/builder@link:../../../neobuilder::locator=%40bedrock-core%2Fbuilder-validation%40workspace%3Apackages%2Fvalidation"
   languageName: unknown
   linkType: soft
 
