@@ -2,4 +2,4 @@
 
 Missing vanilla rendering definitions generated from pinned sources.
 
-https://bedrock-core.drav.dev/docs/generated-libraries/asset-maps
+https://github.com/bedrock-core/builder/blob/main/docs/asset-maps.md

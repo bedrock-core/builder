@@ -71,7 +71,19 @@ export function syncCliTemplate(root = repository, uiRoot = resolve(root, '../ui
 
   pkg.dependencies['@bedrock-core/navigation'] = navigationVersion;
   Object.assign(pkg.devDependencies, builderVersions(root));
-  pkg.devDependencies['@bedrock-core/bds-runner'] = '^' + read(resolve(root, '../bds-runner/package.json')).version;
+  const runnerVersion = read(resolve(root, '../bds-runner/package.json')).version;
+  const hasHostedSchema = /^[1-9]\d*\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:\+[0-9A-Za-z.-]+)?$/.test(runnerVersion);
+  const runnerConfigFile = resolve(template, 'bds-runner.json');
+  const runnerConfig = read(runnerConfigFile);
+
+  pkg.devDependencies['@bedrock-core/bds-runner'] = hasHostedSchema ? runnerVersion : '^' + runnerVersion;
+
+  if (hasHostedSchema) {
+    runnerConfig.$schema = `https://bedrock-core.drav.dev/schemas/bds-runner/${runnerVersion}/config.schema.json`;
+  } else {
+    delete runnerConfig.$schema;
+  }
+
   const manifests = ['manifest.json', 'manifest.test.json'].map((name) => {
     const file = resolve(template, 'packs/BP', name);
     const manifest = read(file);
@@ -88,6 +100,7 @@ export function syncCliTemplate(root = repository, uiRoot = resolve(root, '../ui
   });
 
   save(packageFile, pkg);
+  writeFileSync(runnerConfigFile, JSON.stringify(runnerConfig, null, 2) + '\n');
 
   for (const { file, manifest } of manifests) {
     save(file, manifest);

@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 import { cpus } from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { acceptanceDependencies, installedPackage } from '../test-support/acceptance.ts';
 
 if (process.argv.includes('--help')) {
@@ -41,19 +41,29 @@ const worldDir = path.join(serverDir, 'worlds', worldName);
 const worlds = path.join(serverDir, 'worlds');
 const properties = path.join(serverDir, 'server.properties');
 const lock = path.join(serverDir, '.native-access-qualification-lock');
-const requireRunner = createRequire(path.join(runnerRoot, 'package.json'));
-const { createJiti } = requireRunner('jiti');
-const jiti = createJiti(import.meta.url);
-const load = file => jiti.import(path.join(runnerRoot, 'src', file));
-const { BdsServer } = await load('server/process.ts');
-const { renderServerProperties } = await load('server/properties.ts');
-const { enableBetaApis, writeWorldPackReferences } = await load('server/world.ts');
-const { resetWorldChunks } = await load('server/provision.ts');
-const { parseReport, summarise } = await load('report/parse.ts');
-const report = { receipt, executable, executableSha256: createHash('sha256').update(await readFile(executable)).digest('hex'), worldName, engine: null, host: { node: process.version, cpu: cpus()[0]?.model },
+
+async function loadRunnerApi() {
+  const entry = runnerPackage.exports['.'].import;
+
+  if (entry.endsWith('.js')) {
+    return import(pathToFileURL(path.resolve(runnerRoot, entry)).href);
+  }
+
+  const requireRunner = createRequire(path.join(runnerRoot, 'package.json'));
+  const { createJiti } = requireRunner('jiti');
+  const jiti = createJiti(import.meta.url);
+  const load = file => jiti.import(path.join(runnerRoot, 'src', file));
+
+  return { ...await load('index.ts'), ...await load('server/world.ts'), ...await load('server/provision.ts') };
+}
+
+const { BdsServer, renderServerProperties, enableBetaApis, writeWorldPackReferences, resetWorldChunks, parseReport, summarise } = await loadRunnerApi();
+const report = {
+  receipt, executable, executableSha256: createHash('sha256').update(await readFile(executable)).digest('hex'), worldName, engine: null, host: { node: process.version, cpu: cpus()[0]?.model },
   protocol: { runs: 3, samples: 7, loops: 20000, maxRatio: 1.5, minimumDirectMedianMs: 20, order: 'alternating direct/tracked per variant', scope: 'provider native acquisition only; excludes transport, encoding, startup and world generation' },
   conditions: 'Shared Windows host; other activity is not controlled',
-  builds: null, runs: [], qualified: false, cleanup: false, errors: [] };
+  builds: null, runs: [], qualified: false, cleanup: false, errors: [],
+};
 const servers = [];
 const hash = value => createHash('sha256').update(value).digest('hex');
 const put = (file, value) => writeFile(file, JSON.stringify(value, null, 2));
@@ -190,7 +200,7 @@ try {
     server.send('execute in overworld positioned 8 -60 8 run gametest runset native_qualification');
     const deadline = Date.now() + 180000;
 
-    for (;;) {
+    for (; ;) {
       const parsed = parseReport(server.transcript);
 
       if (parsed.expected !== null && parsed.passed.length + parsed.failed.length >= parsed.expected) {
@@ -220,9 +230,11 @@ try {
       const tracked = summary(item.tracked);
       const ratio = direct.median ? tracked.median / direct.median : null;
 
-      return { variant: item.variant, loops: item.loops, order: item.order, direct, tracked, ratio,
+      return {
+        variant: item.variant, loops: item.loops, order: item.order, direct, tracked, ratio,
         addedMicrosecondsPerChain: (tracked.median - direct.median) * 1000 / item.loops,
-        qualified: direct.median >= report.protocol.minimumDirectMedianMs && ratio !== null && ratio <= report.protocol.maxRatio };
+        qualified: direct.median >= report.protocol.minimumDirectMedianMs && ratio !== null && ratio <= report.protocol.maxRatio,
+      };
     });
 
     assert.deepEqual(cases.map(item => item.variant), ['typescript', 'esm', 'commonjs']);

@@ -1,5 +1,5 @@
 {
-  "$schema": "https://bedrock-core.drav.dev/schemas/bds-runner/beta/config.schema.json",
+  "$schema": "https://bedrock-core.drav.dev/schemas/bds-runner/1.0.0/config.schema.json",
   "version": "1.26.51.1",
   "channel": "stable"
 }
