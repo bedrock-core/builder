@@ -1,0 +1,16 @@
+{
+  "format_version": 3,
+  "namespace": "optional_addon",
+  "header": {
+    "uuid": "af84517e-ec14-4bdb-ae3d-1448516d8494",
+    "version": "1.0.0"
+  },
+  "modules": [
+    {
+      "type": "script",
+      "language": "javascript",
+      "uuid": "bd197d77-0246-4d18-a61f-ba219de53221",
+      "entry": "scripts/main.ts"
+    }
+  ]
+}

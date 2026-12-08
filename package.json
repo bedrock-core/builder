@@ -4,106 +4,75 @@
   "type": "module",
   "description": "Build one or many Minecraft Bedrock packs from a JavaScript or TypeScript project",
   "exports": {
-    ".": "./src/plan.ts",
-    "./config": "./src/config.ts",
-    "./runner": {
-      "types": "./src/contract.d.ts",
-      "default": "./src/run.ts"
-    },
-    "./manifest": "./src/manifest.ts",
-    "./export": "./src/export.ts",
-    "./watch": "./src/watch.ts",
-    "./migrate": "./src/migrate.ts",
-    "./validation": "./src/validation.ts",
-    "./schemas/config.schema.json": "./schemas/config.schema.json",
-    "./schemas/pack-manifest.schema.json": "./schemas/pack-manifest.schema.json",
-    "./schemas/manifest.schema.json": "./schemas/manifest.schema.json",
-    "./schemas/bundler.schema.json": "./schemas/bundler.schema.json",
-    "./schemas/generator.schema.json": "./schemas/generator.schema.json",
-    "./schemas/i18n.schema.json": "./schemas/i18n.schema.json",
-    "./schemas/ui-compiler.schema.json": "./schemas/ui-compiler.schema.json",
-    "./schemas/guides.schema.json": "./schemas/guides.schema.json"
+    ".": "./src/index.ts",
+    "./manifest": "./src/manifest/index.ts",
+    "./compiler": "./src/evaluate.ts"
   },
   "scripts": {
-    "test": "node --test test \"scripts/*.test.*\" \"packages/*/test/**/*.{js,mjs,cjs,ts,mts,cts}\"",
-    "plan": "node bin/plan.ts",
-    "build": "yarn prepare:types && node bin/build.ts",
-    "typecheck": "yarn prepare:types && node node_modules/typescript-native/bin/tsc --noEmit && node node_modules/typescript-native/bin/tsc -p packages/bedrock-types/tsconfig.json --noEmit",
-    "lint": "eslint . --max-warnings=0",
-    "lint:fix": "eslint . --fix --max-warnings=0",
-    "format": "eslint . --fix --max-warnings=0",
-    "check": "yarn lint && yarn typecheck && yarn test",
-    "watch": "yarn prepare:types && node bin/watch.ts",
-    "migrate": "node bin/migrate.ts",
+    "bc-builder": "node src/cli.ts",
+    "plan": "node src/cli.ts plan",
+    "build": "node src/cli.ts build",
+    "watch": "node src/cli.ts watch",
+    "build:native": "node scripts/build-native.ts",
+    "test:native": "cargo test --manifest-path native/Cargo.toml --locked",
+    "typecheck": "node node_modules/typescript-native/bin/tsc --noEmit",
+    "lint": "eslint src test scripts --max-warnings=0",
+    "lint:fix": "eslint src test scripts --fix --max-warnings=0",
+    "test": "node --test test/*.test.ts",
+    "test:tooling": "node --test scripts/test/*.test.*",
+    "check": "yarn lint && yarn typecheck && yarn build:native && yarn test:native && yarn test && yarn test:tooling",
     "scaffold": "node packages/cli/src/index.ts",
-    "test:cli": "yarn workspace @bedrock-core/cli test",
     "sync:cli": "node scripts/sync-cli-template.mjs",
     "smoke:cli": "node scripts/smoke-cli.mjs",
-    "prepare-release": "node scripts/prepare-release.ts",
-    "pack-release": "yarn prepare-release && node scripts/pack-release.ts",
-    "test:packages": "node scripts/verify-packages.ts",
-    "prepare:acceptance": "node scripts/prepare-acceptance.ts",
     "registry": "node scripts/local-registry.mjs",
     "local:publish": "node scripts/local-packages.mjs publish",
     "local:check": "node scripts/local-packages.mjs check",
-    "test:local-packages": "node --test scripts/local-registry.test.mjs scripts/local-packages.test.mjs",
-    "acceptance": "node scripts/acceptance.ts",
-    "acceptance:native": "node scripts/acceptance.ts --native",
-    "acceptance:api": "node scripts/api-acceptance.ts",
-    "acceptance:api:native": "node scripts/api-acceptance.ts --native",
-    "acceptance:api-packages": "node scripts/api-package-acceptance.mjs",
-    "acceptance:api-packages:native": "node scripts/api-package-acceptance.mjs --native",
-    "acceptance:navigation-api": "node scripts/navigation-api-acceptance.mjs",
-    "acceptance:navigation-api:native": "node scripts/navigation-api-acceptance.mjs --native",
-    "release": "yarn check && yarn acceptance && yarn pack-release && yarn test:packages",
+    "test:local-packages": "node --test scripts/test/local-registry.test.mjs scripts/test/local-packages.test.mjs",
     "publish-release": "node scripts/publish-release.ts",
     "changeset": "changeset",
     "changeset:status": "changeset status --verbose",
     "version:packages": "changeset version && node scripts/sync-cli-template.mjs --builder-only && yarn install --mode=update-lockfile",
     "tag-release": "node scripts/tag-release.ts",
-    "test:release": "node --test scripts/publish-release.test.ts scripts/cli-artifact.test.mjs scripts/sync-cli-template.test.mjs scripts/release-versions.test.ts scripts/acceptance-archives.test.ts",
     "publish:ci": "yarn publish-release --scope \"$RELEASE_SCOPE\" && yarn tag-release --scope \"$RELEASE_SCOPE\"",
     "prepare:types": "node packages/bedrock-types/src/build.ts",
-    "prepare:assets": "node packages/asset-maps/src/build.ts",
-    "setup": "yarn install && yarn prepare:types"
+    "prepare:assets": "node packages/asset-maps/src/build.ts"
   },
   "engines": {
     "node": ">=26.13.0"
   },
   "dependencies": {
-    "@bedrock-core/builder-bundler": "workspace:*",
-    "@bedrock-core/builder-generator": "workspace:*",
-    "@bedrock-core/builder-guides": "workspace:*",
-    "@bedrock-core/builder-i18n": "workspace:*",
-    "@bedrock-core/builder-manifest": "workspace:*",
-    "@bedrock-core/builder-plugin": "workspace:*",
-    "@bedrock-core/builder-ui": "workspace:*",
-    "@bedrock-core/builder-validation": "workspace:*",
-    "@types/node": "25.9.9",
-    "ajv": "8.17.1",
-    "import-meta-resolve": "^4.2.0",
-    "typescript-native": "npm:typescript@7.1.0-beta"
+    "rolldown": "1.4.0"
   },
   "devDependencies": {
+    "@bedrock-core/builder-bundler": "0.3.0",
+    "@bedrock-core/builder-generator": "workspace:*",
+    "@bedrock-core/builder-validation": "workspace:*",
+    "@bedrock-core/guides": "link:../apps/packages/guides",
+    "@bedrock-core/i18n": "link:../server/packages/i18n",
+    "@bedrock-core/navigation": "link:../ui/packages/navigation",
+    "@bedrock-core/ore-styled": "link:../ui/packages/ore-styled",
+    "@bedrock-core/server-plugin": "link:../server/packages/server-plugin",
+    "@bedrock-core/server-runtime": "link:../server/packages/server-runtime",
+    "@bedrock-core/ui-compiler": "link:../ui/packages/ui-compiler",
+    "@bedrock-core/ui-runtime": "link:../ui/packages/ui-runtime",
     "@changesets/cli": "3.0.3",
     "@eslint/js": "10.0.1",
+    "@minecraft/common": "1.3.0",
+    "@minecraft/server": "2.11.0",
+    "@minecraft/vanilla-data": "1.26.60",
     "@stylistic/eslint-plugin": "5.10.0",
+    "@types/node": "25.9.9",
     "eslint": "10.5.0",
     "globals": "17.7.0",
     "typescript": "5.9.3",
     "typescript-eslint": "8.62.0",
+    "typescript-native": "npm:typescript@7.1.0-beta",
     "verdaccio": "7.1.0"
   },
   "workspaces": [
     ".",
-    "packages/bundler",
     "packages/generator",
-    "packages/i18n",
-    "packages/ui-compiler",
-    "packages/guides",
     "packages/validation",
-    "packages/plugin",
-    "packages/manifest",
     "packages/cli",
     "packages/bedrock-types",
     "packages/asset-maps"
@@ -113,59 +82,30 @@
   "files": [
     "dist/**",
     "./README.md",
-    "./LICENSE",
-    "schemas/**"
+    "./LICENSE"
   ],
   "publishConfig": {
     "bin": {
-      "bc-builder": "./dist/bin/builder.js"
+      "bc-builder": "./dist/src/cli.js"
     },
     "exports": {
-      "./schemas/config.schema.json": "./schemas/config.schema.json",
-      "./schemas/pack-manifest.schema.json": "./schemas/pack-manifest.schema.json",
-      "./export": {
-        "types": "./dist/src/export.d.ts",
-        "default": "./dist/src/export.js"
-      },
-      "./watch": {
-        "types": "./dist/src/watch.d.ts",
-        "default": "./dist/src/watch.js"
-      },
-      "./schemas/guides.schema.json": "./schemas/guides.schema.json",
-      "./migrate": {
-        "types": "./dist/src/migrate.d.ts",
-        "default": "./dist/src/migrate.js"
-      },
-      "./schemas/i18n.schema.json": "./schemas/i18n.schema.json",
-      "./config": {
-        "types": "./dist/src/config.d.ts",
-        "default": "./dist/src/config.js"
-      },
-      "./schemas/manifest.schema.json": "./schemas/manifest.schema.json",
       ".": {
-        "types": "./dist/src/plan.d.ts",
-        "default": "./dist/src/plan.js"
+        "types": "./dist/src/index.d.ts",
+        "default": "./dist/src/index.js"
       },
       "./manifest": {
-        "types": "./dist/src/manifest.d.ts",
-        "default": "./dist/src/manifest.js"
+        "types": "./dist/src/manifest/index.d.ts",
+        "default": "./dist/src/manifest/index.js"
       },
-      "./schemas/bundler.schema.json": "./schemas/bundler.schema.json",
-      "./schemas/generator.schema.json": "./schemas/generator.schema.json",
-      "./runner": {
-        "types": "./dist/src/contract.d.ts",
-        "default": "./dist/src/run.js"
-      },
-      "./schemas/ui-compiler.schema.json": "./schemas/ui-compiler.schema.json",
-      "./validation": {
-        "types": "./dist/src/validation.d.ts",
-        "default": "./dist/src/validation.js"
+      "./compiler": {
+        "types": "./dist/src/evaluate.d.ts",
+        "default": "./dist/src/evaluate.js"
       }
     },
     "access": "public"
   },
   "bin": {
-    "bc-builder": "./bin/builder.ts"
+    "bc-builder": "./src/cli.ts"
   },
   "repository": {
     "type": "git",

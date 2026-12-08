@@ -216,7 +216,7 @@ export async function validateWithCreatorTools(
       const rule = item.generatorId ?? 'MCT';
 
       if (rule === 'SCRIPTMODULE' && level === 'error' && folder && name === folder + '/manifest.json'
-        && await matchesInstalledBeta(item.message, projectRoot, targetVersion)) {
+        && await matchesInstalledBeta(item.message, projectRoot, folders.get(folder)?.targetVersion ?? targetVersion)) {
         continue;
       }
 

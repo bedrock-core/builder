@@ -1,0 +1,29 @@
+{
+  "format_version": 3,
+  "header": {
+    "name": "Generator fixture",
+    "description": "Generator fixture",
+    "uuid": "417aac64-c7aa-4484-badd-731a1236dbff",
+    "version": "1.0.0",
+    "min_engine_version": "1.26.50"
+  },
+  "metadata": {
+    "authors": [
+      "Fixture Author"
+    ]
+  },
+  "modules": [
+    {
+      "type": "script",
+      "language": "javascript",
+      "uuid": "ddb39c6c-56ce-4b93-a1dd-2d1853b47db3",
+      "entry": "scripts/main.ts"
+    },
+    {
+      "type": "script",
+      "language": "javascript",
+      "uuid": "e5bfc707-fa39-4e75-91f7-f87480e1e482",
+      "entry": "scripts/independent.ts"
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "extends": "./manifest.json",
+  "header": {
+    "description": "Selected test description"
+  },
+  "modules": [
+    {
+      "type": "script",
+      "language": "javascript",
+      "uuid": "2fe93c3d-6a50-41bf-843e-74c460936dea",
+      "entry": "scripts/test.ts"
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  // UUIDs identify the pack and its runtime entries.
+  "format_version": 3,
+  "header": {
+    "name": "Module Artifacts",
+    "description": "Builder module fixture",
+    "uuid": "b6d84fb5-d77d-4c8f-a526-fb2cb6ec8e50",
+    "version": "1.0.0",
+    "min_engine_version": "1.26.0"
+  },
+  "modules": [
+    {"type": "script", "language": "javascript", "uuid": "5658b238-61c5-4945-97aa-55afdc4c0828", "entry": "scripts/main.ts"},
+    {"type": "script", "language": "javascript", "uuid": "5658b238-61c5-4945-97aa-55afdc4c0829", "entry": "scripts/other.ts"},
+    {"type": "script", "language": "javascript", "uuid": "5658b238-61c5-4945-97aa-55afdc4c082a", "entry": "scripts/independent.ts"}
+  ],
+  "dependencies": [{"uuid": "7c9f9163-0c1e-4e20-b4ea-c6c7952094fd", "version": "1.0.0"}]
+}

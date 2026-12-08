@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { appendFile, cp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { assetMapsIndex, generateVanillaAssets } from '../packages/bundler/src/vanilla.ts';
+import { assetMapsIndex, generateVanillaAssets } from '@bedrock-core/builder-bundler/assets';
 import type { MinecraftTarget } from './minecraft-state-capture.ts';
 import { yarn } from './yarn.ts';
 

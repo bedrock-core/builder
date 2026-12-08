@@ -103,7 +103,7 @@ export async function captureNativeStates(target: MinecraftTarget, sampleVersion
         module_name, version: packModuleVersion(target.packages[module_name]),
       })),
     };
-    const source = await readFile(new URL('../fixtures/asset-map-states/main.ts', import.meta.url), 'utf8');
+    const source = await readFile(new URL('../packages/asset-maps/tools/state-capture.ts', import.meta.url), 'utf8');
 
     await Promise.all([mkdir(scripts, { recursive: true }), mkdir(structures, { recursive: true }), mkdir(reportDir, { recursive: true })]);
     await Promise.all([

@@ -1,0 +1,4 @@
+{
+  "extends": "./manifest.json5",
+  "header": { "name": "Alternate formats" },
+}

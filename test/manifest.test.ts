@@ -1,0 +1,211 @@
+import assert from 'node:assert/strict';
+import { cp, readFile, readdir, rename, stat, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { resolveManifest, type JsonObject } from '@bedrock-core/builder/manifest';
+import { build, plan } from '../src/build.ts';
+import { test } from 'node:test';
+import { run, setup } from './fixtures.ts';
+
+test('rejects legacy manifests and malformed v3 versions', async (t) => {
+  const root = await setup(t);
+  const manifestPath = join(root, 'packs/gameplay/manifest.json');
+  const authored = JSON.parse(await readFile(manifestPath, 'utf8'));
+
+  for (const [invalid, message] of [
+    [{ ...authored, format_version: 2 }, /supported format is 3/],
+    [{ ...authored, thumbnail: 'banner.png' }, /invalid manifest.thumbnail; use pack_icon.png/],
+    [{ ...authored, header: { ...authored.header, version: [1, 0, 0] } }, /invalid manifest.header.version/],
+    [{ ...authored, header: { ...authored.header, version: '1.0.0-01' } }, /invalid manifest.header.version/],
+  ] as const) {
+    await writeFile(manifestPath, JSON.stringify(invalid));
+    const result = run(root, 'plan');
+
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, message);
+  }
+});
+
+test('resolves authored profile manifests, dependencies, and artwork before compilation', async (t) => {
+  const root = await setup(t, 'manifest-profiles');
+  const gameplay = join(root, 'packs/gameplay');
+  const manifestPath = join(gameplay, 'manifest.json');
+  const base = JSON.parse(await readFile(manifestPath, 'utf8'));
+
+  await cp(join(root, 'dependencies'), join(root, 'node_modules'), { recursive: true });
+  const dependency = join(root, 'node_modules/parity-addon');
+
+  await rename(join(dependency, 'manifest.json'), join(dependency, 'manifest.base.json'));
+  await writeFile(join(dependency, 'manifest.json'), '{"extends":"./manifest.base.json"}');
+  base.dependencies[1] = { module_name: '@minecraft/server' };
+  base.optionalDependencies = [{ module_name: 'parity-addon' }];
+  await writeFile(manifestPath, JSON.stringify(base));
+
+  const inspection = run(root, 'plan', '--profile', 'test');
+
+  assert.equal(inspection.status, 0, inspection.stderr);
+  const planned = JSON.parse(inspection.stdout);
+
+  assert.deepEqual(planned.packs[0].dependencies, ['resources']);
+  assert.deepEqual(planned.packs[0].entries, [{ source: 'scripts/test.ts', output: 'scripts/test.js' }]);
+  assert.ok(planned.manifestInputs.some((path: string) => path.endsWith('manifest.test.json')));
+  assert.ok(planned.manifestInputs.some((path: string) => path.endsWith('manifest.base.json')));
+
+  const built = run(root, 'build', '--profile', 'test');
+
+  assert.equal(built.status, 0, built.stderr);
+  const output = join(root, 'dist/gameplay');
+  const exportedText = await readFile(join(output, 'manifest.json'), 'utf8');
+  const manifest = JSON.parse(exportedText);
+
+  assert.equal(manifest.header.uuid, base.header.uuid);
+  assert.equal(manifest.header.name, 'pack.name');
+  assert.equal(manifest.header.description, 'Selected test description');
+  assert.equal(manifest.header.version, '3.2.1');
+  assert.equal(manifest.modules[0].version, '3.2.1');
+  assert.equal(manifest.modules[0].entry, 'scripts/test.js');
+  assert.equal(manifest.namespace, undefined);
+  assert.equal(manifest.$schema, undefined);
+  assert.equal(manifest.optionalDependencies, undefined);
+  assert.deepEqual(
+    await readFile(join(root, 'dist/resources/textures/test_feature/pack_icon.png')),
+    await readFile(join(gameplay, 'pack_icon.png')),
+  );
+  assert.deepEqual(manifest.metadata.authors, ['Fixture Author']);
+  assert.equal(manifest.metadata.license, 'MIT');
+  const client = JSON.parse(await readFile(join(root, 'dist/resources/manifest.json'), 'utf8'));
+
+  assert.deepEqual(manifest.dependencies, [{ uuid: client.header.uuid, version: client.header.version }, { module_name: '@minecraft/server', version: '1.0.0-beta' }]);
+  const bundled = await readFile(join(output, 'scripts/test.js'), 'utf8');
+
+  assert.match(bundled, /optional_addon/);
+  assert.doesNotMatch(bundled, /from ["'].*manifest\.json/);
+  await assert.rejects(stat(join(output, 'manifest.test.json')), { code: 'ENOENT' });
+
+  await writeFile(join(gameplay, 'manifest.test.json'), JSON.stringify({ extends: './manifest.test.json' }));
+  const cycle = run(root, 'build', '--profile', 'test');
+
+  assert.notEqual(cycle.status, 0);
+  assert.match(cycle.stderr, /Circular extends chain/);
+  assert.equal(await readFile(join(output, 'manifest.json'), 'utf8'), exportedText);
+});
+
+test('evaluates TS and JS manifests before pack resolution and keeps manifest sources out of generation', async (t) => {
+  const root = await setup(t, 'manifest-profiles');
+  const config = join(root, 'generator.config.mts');
+  const options = { config, profile: 'preview' };
+  const project = (await import(pathToFileURL(join(root, 'config.mts')).href)).default;
+
+  project.plugins = [{ module: '@bedrock-core/builder-generator' }];
+  await writeFile(config, 'export default ' + JSON.stringify(project));
+  const inspected = await plan(options);
+
+  for (const file of ['manifest.preview.ts', 'manifest.test.json', 'profile-labels.ts', 'manifest.js']) {
+    assert.ok(inspected.manifestInputs.some(path => path.endsWith(file)), file);
+  }
+
+  assert.deepEqual(inspected.packs[0].entries, [{ source: 'scripts/test.ts', output: 'scripts/test.js' }]);
+  await build(options);
+  const output = join(root, 'dist/gameplay');
+  const manifest = join(output, 'manifest.json');
+  const first = JSON.parse(await readFile(manifest, 'utf8'));
+
+  assert.equal(first.header.description, 'Preview pack for trail testing');
+  assert.equal(first.modules[0].entry, 'scripts/test.js');
+  assert.equal(first.dependencies[0].uuid, '393fb83a-5815-4877-91ca-4240c9d1da1d');
+  assert.doesNotMatch((await readdir(output)).join('\n'), /manifest\.(?:preview|test)|profile-labels/);
+  await assert.rejects(stat(join(root, 'dist/resources/manifest.js')), { code: 'ENOENT' });
+  assert.match(await readFile(join(output, 'scripts/test.js'), 'utf8'), /Preview pack for trail testing/);
+
+  const gameplay = join(root, 'packs/gameplay');
+  const source = join(gameplay, 'manifest.preview.ts');
+  const resolved = await resolveManifest(source, { root, validate: false });
+
+  assert.deepEqual(resolved.sources.map(file => file.slice(gameplay.length + 1)), [
+    'manifest.preview.ts', 'manifest.test.json', 'manifest.json',
+  ]);
+  assert.ok(resolved.inputs.some(file => file.endsWith('profile-labels.ts')));
+  assert.equal((resolved.manifest.header as JsonObject).description, first.header.description);
+
+  await writeFile(join(gameplay, 'profile-labels.ts'), 'export default { preview: "Edited preview description" };');
+  await build(options);
+  const previous = await readFile(manifest, 'utf8');
+
+  assert.equal(JSON.parse(previous).header.description, 'Edited preview description');
+  assert.match(await readFile(join(output, 'scripts/test.js'), 'utf8'), /Edited preview description/);
+
+  const overlay = join(gameplay, 'manifest.test.json');
+
+  await writeFile(overlay, '{"extends":"./manifest.preview.ts"}');
+  await assert.rejects(build(options), /Circular extends chain/);
+  assert.equal(await readFile(manifest, 'utf8'), previous);
+
+  await writeFile(overlay, '{"extends":"../../../outside.ts"}');
+  await assert.rejects(build(options), /Manifest path must stay inside the project/);
+  assert.equal(await readFile(manifest, 'utf8'), previous);
+});
+
+test('spreads imported manifest objects in TypeScript and JavaScript profiles', async (t) => {
+  const root = await setup(t, 'manifest-profiles');
+  const pack = join(root, 'packs/gameplay');
+  const base = await readFile(join(pack, 'manifest.json'), 'utf8');
+
+  await writeFile(join(pack, 'authored-base.ts'), [
+    'import type { ManifestSource } from \'@bedrock-core/builder/manifest\';',
+    'export default ' + base.trim() + ' satisfies ManifestSource;',
+  ].join('\n'));
+  const project = (await import(pathToFileURL(join(root, 'config.mts')).href)).default;
+
+  for (const [file, source] of [
+    ['manifest.spread.ts', 'import base from \'./authored-base.ts\';'],
+    ['manifest.spread.js', 'import base from \'./manifest.json\' with { type: \'json\' };'],
+  ]) {
+    const config = join(root, file + '.config.mts');
+
+    await writeFile(join(pack, file), [
+      source, 'export default { ...base, header: { ...base.header, description: "Spread preview" } };',
+    ].join('\n'));
+    project.profiles.spread = { manifestPath: 'packs/gameplay/' + file };
+    await writeFile(config, 'export default ' + JSON.stringify(project));
+    await build({ config, profile: 'spread' });
+    const output = JSON.parse(await readFile(join(root, 'dist/gameplay/manifest.json'), 'utf8'));
+
+    assert.equal(output.header.uuid, JSON.parse(base).header.uuid);
+    assert.equal(output.header.description, 'Spread preview');
+    assert.equal(output.modules[0].entry, 'scripts/main.js');
+    assert.equal(output.dependencies[1].module_name, '@minecraft/server');
+  }
+});
+
+test('resolves a JSON profile through a default TS manifest and enforces a single base', async (t) => {
+  const root = await setup(t, 'manifest-profiles');
+  const gameplay = join(root, 'packs/gameplay');
+  const base = join(gameplay, 'manifest.json');
+  const baseContent = await readFile(base, 'utf8');
+  const module = join(gameplay, 'manifest.ts');
+
+  await rename(base, module);
+  await writeFile(module, 'export default async () => (' + baseContent + ');');
+  const config = join(root, 'release.config.mts');
+  const options = { config };
+  const project = (await import(pathToFileURL(join(root, 'config.mts')).href)).default;
+  const alternate = 'packs/gameplay/release.json';
+
+  project.profiles.release = { manifestPath: alternate };
+  await writeFile(config, 'export default ' + JSON.stringify(project));
+  await writeFile(join(root, alternate), JSON.stringify({ extends: './manifest.ts', header: { description: 'Release settings' } }));
+  const normal = await plan(options);
+
+  assert.ok(normal.manifestInputs.includes(module));
+  await build({ ...options, profile: 'release' });
+  const output = join(root, 'dist/gameplay');
+
+  assert.equal(JSON.parse(await readFile(join(output, 'manifest.json'), 'utf8')).header.description, 'Release settings');
+  await assert.rejects(stat(join(output, 'release.json')), { code: 'ENOENT' });
+  await writeFile(base, baseContent);
+  await assert.rejects(plan(options), /multiple base manifests/);
+
+  await rename(base, join(gameplay, 'backup.json'));
+  await writeFile(module, 'export const manifest = {};');
+  await assert.rejects(plan(options), /must export default/);
+});

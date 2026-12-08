@@ -1,0 +1,23 @@
+{
+  "format_version": 3,
+  "header": {
+    "name": "Generated imports fixture",
+    "description": "Generated imports fixture",
+    "uuid": "4ba20bbd-7aa4-402c-85cf-5e980daae7d3",
+    "version": "1.0.0",
+    "min_engine_version": "1.26.50"
+  },
+  "metadata": {
+    "authors": [
+      "Fixture Author"
+    ]
+  },
+  "modules": [
+    {
+      "type": "script",
+      "language": "javascript",
+      "uuid": "7cfd7742-42f3-498d-ac56-9903cb73d625",
+      "entry": "scripts/main.ts"
+    }
+  ]
+}

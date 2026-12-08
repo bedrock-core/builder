@@ -16,6 +16,8 @@ export interface ContentPack {
   path: string;
   /** Manifest classification used to select applicable document types. */
   kind: 'behavior' | 'resource' | 'other';
+  /** Target engine version from this pack's manifest. */
+  targetVersion?: string;
 }
 
 /** Validation failure located by pack, file and JSON pointer. */

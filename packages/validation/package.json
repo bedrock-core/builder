@@ -48,6 +48,6 @@
     }
   },
   "devDependencies": {
-    "@bedrock-core/builder": "link:../../../neobuilder"
+    "@bedrock-core/builder": "workspace:*"
   }
 }

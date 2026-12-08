@@ -1,0 +1,3 @@
+export default {
+  pools: [{ rolls: 1, entries: [{ type: 'item', name: 'minecraft:compass', weight: 1 }] }],
+};

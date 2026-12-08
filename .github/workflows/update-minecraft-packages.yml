@@ -12,7 +12,7 @@ on:
       - '.github/workflows/*-minecraft-packages.yml'
       - 'sources.json'
       - 'fixtures/acceptance/**'
-      - 'fixtures/asset-map-states/**'
+      - 'packages/asset-maps/tools/state-capture.ts'
       - 'scripts/minecraft-*.ts'
       - 'scripts/acceptance.ts'
       - 'yarn.lock'
