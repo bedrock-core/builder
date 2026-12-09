@@ -11,7 +11,6 @@ export interface RegisteredModuleRule {
   name: string;
   packs?: readonly string[];
   files: FileMatcher;
-  scope?: FileMatcher;
   rule: ModuleRule;
 }
 
@@ -73,9 +72,8 @@ export class ModuleTransforms {
 
         const { rule } = registration;
         const path = relativeModule(rule.root ?? (rule.projectRelative ? this.#root : pack.root), id);
-        const inside = registration.scope ? relativeModule(pack.root, id) : undefined;
 
-        if (!path || !registration.files.matches(path) || (registration.scope && (!inside || !registration.scope.matches(inside)))) {
+        if (!path || !registration.files.matches(path)) {
           return null;
         }
 

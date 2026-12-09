@@ -1,6 +1,5 @@
 {
 	"format_version": 3,
-	"$schema": "https://bedrock-core.drav.dev/schemas/builder/beta/pack-manifest.schema.json",
 	"namespace": "{{CREATOR_ID}}_{{PACK_ID}}",
 	"header": {
 		"name": "pack.name",

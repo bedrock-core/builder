@@ -9,12 +9,13 @@ mod watch;
 use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 use napi::bindgen_prelude::{Buffer, Error, Result};
 use napi_derive::napi;
+use publish::PublicationTarget;
 use std::path::Path;
 
 #[napi(object)]
-pub struct PackLocation {
-    pub id: Option<String>,
-    pub pattern: String,
+pub struct PackInput {
+    pub id: String,
+    pub input: String,
 }
 
 #[napi(object)]
@@ -37,8 +38,8 @@ pub fn normalize_json(bytes: Buffer, path: String) -> Result<String> {
 }
 
 #[napi]
-pub fn discover(root: String, locations: Vec<PackLocation>) -> Result<String> {
-    let packs = packs::discover(Path::new(&root), &locations).map_err(Error::from_reason)?;
+pub fn discover(root: String, inputs: Vec<PackInput>) -> Result<String> {
+    let packs = packs::discover(Path::new(&root), &inputs).map_err(Error::from_reason)?;
     serde_json::to_string(&packs).map_err(|error| Error::from_reason(error.to_string()))
 }
 
@@ -139,6 +140,15 @@ impl StagedPublication {
     }
 
     #[napi]
+    pub fn stage_targets(&mut self) -> Result<()> {
+        self.output
+            .as_mut()
+            .ok_or_else(|| Error::from_reason("Build snapshot is no longer staged"))?
+            .stage_targets()
+            .map_err(Error::from_reason)
+    }
+
+    #[napi]
     pub fn commit(&mut self) -> Result<()> {
         self.output
             .take()
@@ -156,17 +166,19 @@ impl StagedPublication {
 #[napi]
 pub fn stage_publication(
     root: String,
-    output: String,
     source_roots: Vec<String>,
+    protected_inputs: Vec<String>,
     copies: Vec<SourceCopy>,
     generated: Vec<GeneratedFile>,
+    targets: Vec<PublicationTarget>,
 ) -> Result<StagedPublication> {
     let output = publish::stage(
         Path::new(&root),
-        &output,
         &source_roots,
+        &protected_inputs,
         &copies,
         &generated,
+        targets,
     )
     .map_err(Error::from_reason)?;
     Ok(StagedPublication {

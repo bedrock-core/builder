@@ -1,4 +1,4 @@
-use crate::{PackLocation, identity, relative, within};
+use crate::{PackInput, identity, relative, within};
 use regex_automata::meta::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -42,52 +42,19 @@ pub struct Pack {
     entries: Vec<Entry>,
 }
 
-pub fn discover(root: &Path, locations: &[PackLocation]) -> Result<Vec<Inventory>, String> {
+pub fn discover(root: &Path, inputs: &[PackInput]) -> Result<Vec<Inventory>, String> {
     let root = dunce::canonicalize(root).map_err(|error| format!("{}: {error}", root.display()))?;
     let mut candidates = BTreeMap::new();
-    for location in locations {
-        let pattern = location
-            .pattern
-            .strip_prefix("./")
-            .unwrap_or(&location.pattern);
-        let explicit = location.id.is_some() || !pattern.contains(['*', '?', '[']);
-        if explicit {
-            relative(pattern)?;
-            let dir = root.join(pattern);
-            if !dir.is_dir() {
-                return Err(format!("Missing pack directory: {}", dir.display()));
-            }
-            insert(&mut candidates, &root, &dir, location.id.as_deref())?;
-        } else {
-            if pattern.starts_with('/')
-                || pattern
-                    .split('/')
-                    .any(|part| matches!(part, "" | "." | ".."))
-                || pattern.contains([':', '\\'])
-            {
-                return Err(format!(
-                    "Expected a project-relative pack pattern: {pattern}"
-                ));
-            }
-            let absolute = format!(
-                "{}/{}",
-                glob::Pattern::escape(&root.to_string_lossy().replace('\\', "/")),
-                pattern
-            );
-            for item in glob::glob(&absolute).map_err(|error| error.to_string())? {
-                let dir = item.map_err(|error| error.to_string())?;
-                if crate::json::EXTENSIONS
-                    .iter()
-                    .any(|ext| dir.join(format!("manifest.{ext}")).is_file())
-                {
-                    insert(&mut candidates, &root, &dir, None)?;
-                }
-            }
+    for input in inputs {
+        let dir = root.join(relative(&input.input)?);
+        if !dir.is_dir() {
+            return Err(format!("Missing pack directory: {}", dir.display()));
         }
+        insert(&mut candidates, &root, &dir, &input.id)?;
     }
 
     if candidates.is_empty() {
-        return Err("No pack manifests matched the configuration".into());
+        return Err("No pack inputs in the profile".into());
     }
     let mut packs = Vec::new();
     for (id, dir) in candidates.into_values() {
@@ -182,7 +149,7 @@ fn insert(
     candidates: &mut BTreeMap<String, (String, PathBuf)>,
     root: &Path,
     dir: &Path,
-    id: Option<&str>,
+    id: &str,
 ) -> Result<(), String> {
     let dir = dunce::canonicalize(dir).map_err(|error| format!("{}: {error}", dir.display()))?;
     if dir == root || !within(root, &dir) {
@@ -191,9 +158,6 @@ fn insert(
             dir.display()
         ));
     }
-    let id = id
-        .or_else(|| dir.file_name()?.to_str())
-        .ok_or("Missing pack ID")?;
     if relative(id)? != id || id.contains('/') || id.starts_with('.') {
         return Err(format!("Invalid pack ID: {id}"));
     }

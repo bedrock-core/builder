@@ -3,6 +3,14 @@ import { generator } from '@bedrock-core/builder-generator';
 import { server } from '@bedrock-core/server-plugin';
 
 export default defineConfig({
-  packs: { ranger: 'packs/Ranger', workshop: 'packs/Workshop', outpost: 'packs/Outpost' },
-  plugins: [server(), generator()],
+  profiles: {
+    default: {
+      packs: {
+        ranger: { input: 'packs/Ranger', output: 'dist/ranger' },
+        workshop: { input: 'packs/Workshop', output: 'dist/workshop' },
+        outpost: { input: 'packs/Outpost', output: 'dist/outpost' },
+      },
+      plugins: [server(), generator()],
+    },
+  },
 });

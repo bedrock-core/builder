@@ -161,7 +161,7 @@ impl Inheritance {
         }
         let mut manifest = Document::new();
         for document in self.documents.drain(..).rev() {
-            merge(&mut manifest, document);
+            manifest.extend(document);
         }
         Ok(ResolvedManifest {
             manifest,
@@ -275,17 +275,6 @@ fn resolve(
     inheritance.finish()
 }
 
-fn merge(parent: &mut Document, child: Document) {
-    for (key, value) in child {
-        match (parent.get_mut(&key), value) {
-            (Some(Value::Object(existing)), Value::Object(object)) => merge(existing, object),
-            (_, value) => {
-                parent.insert(key, value);
-            }
-        }
-    }
-}
-
 pub fn project(input: &str, strip: bool, rewrite: bool) -> Result<String> {
     let mut manifest: Document =
         serde_json::from_str(input).map_err(|error| Error::from_reason(error.to_string()))?;
@@ -353,7 +342,7 @@ mod tests {
         let output: Value = serde_json::from_str(&response).unwrap();
         assert_eq!(
             output[0]["manifest"],
-            json!({ "header": { "uuid": "same", "name": "test" }, "modules": [] })
+            json!({ "header": { "name": "test" }, "modules": [] })
         );
         assert_eq!(output[0]["inputs"].as_array().unwrap().len(), 2);
         assert_eq!(output[1]["manifest"]["modules"][0]["type"], "script");

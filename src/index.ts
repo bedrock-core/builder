@@ -239,7 +239,6 @@ export interface PluginApi {
   /** Parse authored JSON, including comments and JSON5 syntax. Does not read or observe a file. */
   parseJson(source: string | Buffer, path: string): unknown;
   readonly root: string;
-  readonly output: string;
   /** Compile a separate module graph using Builder's Rolldown version. */
   readonly bundle: typeof rolldown;
   readonly packs: readonly PackInfo[];
@@ -249,7 +248,7 @@ export interface PluginApi {
   file(rule: FileRule): void;
   /** Finish pack outputs after file rules and before runtime entries are compiled. */
   finalize(run: (context: PackOutputContext & { readonly pack: PackInfo }) => void | Promise<void>, selection?: PackSelection): void;
-  /** Publish additional files in a directory relative to outDir, alongside the packs. */
+  /** Publish additional files to an exact directory, absolute or relative to the project. */
   outputDirectory(directory: string, produce: (context: BuildOutputContext) => readonly BuildOutputFile[] | Promise<readonly BuildOutputFile[]>): void;
   /** Check each selected pack after staging and before publication. */
   validate(run: (context: StagedPackContext) => void | Promise<void>, selection?: PackSelection): void;
@@ -267,17 +266,7 @@ export interface BuildPlugin extends PackSelection {
   setup(api: PluginApi): void | Promise<void>;
 }
 
-export interface PluginScope {
-  /** Limit the plugin to these configured pack IDs. Its own eligibility condition still applies. */
-  packs?: readonly string[];
-  include?: Pattern;
-}
-
-export interface PluginApplication extends PluginScope {
-  plugin: BuildPlugin;
-}
-
-export interface PluginModule extends PluginScope {
+export interface PluginModule {
   module: string;
   options?: unknown;
 }
@@ -287,22 +276,26 @@ export interface ScriptOptions {
   generatedImports?: Readonly<Record<string, string>>;
   minify?: boolean;
   sourcemap?: boolean;
-  /** Additional project-wide hooks for Bedrock runtime compilation. */
+  /** Additional Rolldown hooks for this pack's Bedrock runtime compilation. */
   rolldown?: { plugins?: readonly RolldownPlugin[] };
 }
 
-export interface ArtworkRouting {
-  owner?: string;
-  resourcePack?: string;
+export interface PackConfig {
+  /** Source directory relative to the project. */
+  input: string;
+  /** Exact pack destination, absolute or relative to the project. */
+  output: string;
+  /** Alternate manifest filename at the root of this input pack. */
+  manifest?: string;
+  /** Compiler settings for this pack. */
+  scripts?: ScriptOptions;
 }
 
 export interface Profile {
+  packs: Readonly<Record<string, PackConfig>>;
+  plugins?: readonly (BuildPlugin | PluginModule)[];
   concurrency?: number;
-  outDir?: string;
-  artwork?: ArtworkRouting;
-  manifestPath?: string | readonly string[];
   pretty?: JsonFormatting | false;
-  scripts?: ScriptOptions;
 }
 
 export interface JsonFormatting {
@@ -310,12 +303,9 @@ export interface JsonFormatting {
   size?: number;
 }
 
-export interface ProjectConfig extends Profile {
-  /** Explicit pack IDs or relative paths/globs that discover directories with manifests. */
-  packs: Record<string, string> | readonly string[];
+export interface ProjectConfig {
   defaultProfile?: string;
-  profiles?: Record<string, Profile>;
-  plugins?: readonly (BuildPlugin | PluginApplication | PluginModule)[];
+  profiles: Readonly<Record<string, Profile>>;
 }
 
 export function defineConfig(config: ProjectConfig): ProjectConfig {
@@ -324,8 +314,4 @@ export function defineConfig(config: ProjectConfig): ProjectConfig {
 
 export function definePlugin(plugin: BuildPlugin): BuildPlugin {
   return plugin;
-}
-
-export function apply(plugin: BuildPlugin, scope: PluginScope): PluginApplication {
-  return { plugin, ...scope };
 }

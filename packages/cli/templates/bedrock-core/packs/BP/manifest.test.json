@@ -1,5 +1,4 @@
 {
-	"$schema": "https://bedrock-core.drav.dev/schemas/builder/beta/pack-manifest.schema.json",
 	"extends": "./manifest.json",
 	"dependencies": [
 		{

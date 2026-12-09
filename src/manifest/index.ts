@@ -150,7 +150,6 @@ type AuthoredDependency = { version?: string } & (
   | { module_name: string; namespace?: string; optional?: boolean; uuid?: never }
 );
 
-type AuthoredHeader = Partial<Manifest['header']>;
 type AuthoredModules = readonly [AuthoredModule, ...AuthoredModule[]];
 
 /** A v3 pack manifest as authored, before resolving inheritance and dependencies. */
@@ -161,7 +160,7 @@ export type ManifestSource = Omit<Manifest, 'format_version' | 'header' | 'modul
   optionalDependencies?: readonly AuthoredDependency[];
 } & (
   | { extends?: never; format_version: 3; header: Manifest['header']; modules: AuthoredModules }
-  | { extends: `${'.' | '..'}${'/' | '\\'}${string}`; format_version?: 3; header?: AuthoredHeader; modules?: AuthoredModules }
+  | { extends: `${'.' | '..'}${'/' | '\\'}${string}`; format_version?: 3; header?: Manifest['header']; modules?: AuthoredModules }
 );
 
 const uuidPattern = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
@@ -371,7 +370,7 @@ export function validateManifest(id: string, value: unknown, authored = false): 
  * @param file Selected manifest path, relative to the process working directory or absolute.
  * @param options Optional project boundary and cooperative cancellation.
  * @returns Resolved manifest and all source files; this operation does not write pack files.
- * @remarks Objects merge recursively. Child arrays and scalars replace parent values.
+ * @remarks Each top-level value supplied by the child replaces the parent's value.
  * @throws If a source is missing, inheritance cycles, a path escapes root or the result is invalid.
  */
 export async function resolveManifest(file: string, options: ManifestResolveOptions = {}): Promise<ResolvedManifest> {
@@ -381,7 +380,7 @@ export async function resolveManifest(file: string, options: ManifestResolveOpti
 /** Read a profile's manifests, sharing source loads across their inheritance chains. */
 export async function resolveManifestSources(files: readonly string[], options: ManifestResolveOptions = {},
   observe?: ObserveFiles): Promise<ResolvedManifest[]> {
-  const result = await readManifestSources(files, options, observe);
+  const result = await readManifestSources(files.map(file => ({ file, tsconfig: options.tsconfig })), options, observe);
 
   if (options.validate !== false) {
     result.forEach(({ manifest }, index) => validateManifest(files[index], manifest, true));

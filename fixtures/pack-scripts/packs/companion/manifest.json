@@ -1,0 +1,6 @@
+{
+  "extends": "../../settings/manifest.ts",
+  "modules": [
+    { "type": "script", "uuid": "00dd5c6e-1b1a-4411-a179-1ff49a9c5e28", "language": "javascript", "entry": "scripts/main.ts" }
+  ]
+}

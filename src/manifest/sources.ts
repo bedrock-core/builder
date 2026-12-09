@@ -27,7 +27,7 @@ export function mergeObjects(parent: JsonObject, child: JsonObject): JsonObject 
   }));
 }
 
-export async function readManifestSources(files: readonly string[], options: ManifestResolveOptions,
+export async function readManifestSources(files: readonly { file: string; tsconfig?: string }[], options: ManifestResolveOptions,
   observe?: ObserveFiles): Promise<ResolvedManifest[]> {
   const { signal } = options;
 
@@ -37,7 +37,7 @@ export async function readManifestSources(files: readonly string[], options: Man
   const compilers = new Map<string, { compiler: Compiler; pack: Pack }>();
   const documents = new Map<string, Promise<{ document: ManifestDocument; inputs: readonly string[] }>>();
 
-  async function load(file: string) {
+  async function load(file: string, tsconfig?: string) {
     if (!manifestModule.test(file)) {
       return { document: native.parseManifestDocument(file, await readFile(file, { signal })), inputs: [] };
     }
@@ -51,7 +51,7 @@ export async function readManifestSources(files: readonly string[], options: Man
         displayKeys: [], dependencies: [], externals: [], entries: [],
       };
       const cache = new BuildCache(project, false, () => undefined, observe ?? (() => {}));
-      const compiler = new Compiler(project, [pack], {}, [], new Map(), new Map(), cache,
+      const compiler = new Compiler(project, [pack], new Map(), [], new Map(), new Map(), cache,
         new ModuleTransforms(project, 'default', undefined, [], cache));
 
       environment = { pack, compiler };
@@ -60,7 +60,7 @@ export async function readManifestSources(files: readonly string[], options: Man
 
     const { compiler, pack } = environment;
     const { value, inputs } = await compiler.evaluateModule(pack, { path: relative(project, file), absolutePath: file },
-      { tsconfig: options.tsconfig });
+      { tsconfig });
     const exported: unknown = await value;
     const output: unknown = typeof exported === 'function' ? await exported() : exported;
 
@@ -77,7 +77,7 @@ export async function readManifestSources(files: readonly string[], options: Man
     return { document: native.parseManifestDocument(file, Buffer.from(serialized)), inputs };
   }
 
-  return Promise.all(files.map(async (file) => {
+  return Promise.all(files.map(async ({ file, tsconfig }) => {
     const chain = new native.ManifestChain(file, root, boundary);
     const inputs = new Set<string>();
 
@@ -85,13 +85,17 @@ export async function readManifestSources(files: readonly string[], options: Man
       signal?.throwIfAborted();
       observe?.([requested]);
       const physical = chain.open();
-      const key = sourceKey(physical);
+      // Configurations can resolve different imports in the same inherited module.
+      const compilerConfig = manifestModule.test(physical) && tsconfig
+        ? resolve(boundary ?? dirname(physical), tsconfig)
+        : undefined;
+      const key = JSON.stringify([sourceKey(physical), compilerConfig && sourceKey(compilerConfig)]);
 
       inputs.add(physical);
       let loaded = documents.get(key);
 
       if (!loaded) {
-        loaded = load(physical);
+        loaded = load(physical, compilerConfig);
         documents.set(key, loaded);
       }
 

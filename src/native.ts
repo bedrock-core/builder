@@ -17,9 +17,9 @@ export interface Pack extends PackInfo {
   readonly entries: readonly ScriptEntry[];
 }
 
-export interface NativePackLocation {
-  id?: string;
-  pattern: string;
+interface NativePackInput {
+  id: string;
+  input: string;
 }
 
 export interface SourceCopy {
@@ -30,6 +30,14 @@ export interface SourceCopy {
 export interface GeneratedFile {
   outputPath: string;
   contents: Buffer;
+}
+
+export interface PublicationTarget {
+  staged: string;
+  uuid?: string;
+  directory: string;
+  clear?: boolean;
+  profile?: string;
 }
 
 export interface ArtifactClaim {
@@ -47,6 +55,7 @@ export interface ArtifactLedger {
 
 interface StagedPublication {
   readonly directory: string;
+  stageTargets(): void;
   commit(): void;
   discard(): void;
 }
@@ -82,12 +91,12 @@ export interface Native {
   BuildCache: new (root: string) => BuildCacheStorage;
   planJobs(jobs: string, concurrency: number): string;
   ArtifactLedger: new () => ArtifactLedger;
-  discover(root: string, locations: readonly NativePackLocation[]): string;
+  discover(root: string, inputs: readonly NativePackInput[]): string;
   resolvePacks(inventory: string, manifests: string): string;
   readManifests(files: readonly string[], root?: string): string;
   projectManifest(manifest: string, strip: boolean, rewrite: boolean): string;
   matchFiles(paths: readonly string[], include: readonly string[], scope?: readonly string[]): string[];
-  stagePublication(root: string, output: string, sourceRoots: readonly string[], copies: readonly SourceCopy[], generated: readonly GeneratedFile[]): StagedPublication;
+  stagePublication(root: string, sourceRoots: readonly string[], protectedInputs: readonly string[], copies: readonly SourceCopy[], generated: readonly GeneratedFile[], targets: readonly PublicationTarget[]): StagedPublication;
 }
 
 export const native = createRequire(import.meta.url)('../native/builder.node') as Native;

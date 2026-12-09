@@ -2,7 +2,7 @@ use napi::bindgen_prelude::{Buffer, Error, Result};
 use napi_derive::napi;
 use std::fs;
 use std::io::{self, Write};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 pub const DIRECTORY: &str = ".bedrock-core-builder-cache";
 
@@ -68,11 +68,4 @@ impl BuildCache {
 
 fn cache_error(error: impl std::fmt::Display) -> Error {
     Error::from_reason(format!("Builder cache: {error}"))
-}
-
-pub fn reserved_output(path: &str) -> bool {
-    Path::new(path)
-        .iter()
-        .next()
-        .is_some_and(|name| name.to_string_lossy().eq_ignore_ascii_case(DIRECTORY))
 }

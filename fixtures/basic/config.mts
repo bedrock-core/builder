@@ -1,11 +1,12 @@
 import { RolldownMagicString } from 'rolldown';
-import { apply, defineConfig, definePlugin } from '../../src/index.ts';
+import { defineConfig, definePlugin, isBehaviorPack } from '../../src/index.ts';
 
 const templates = definePlugin({
   name: 'resource-templates',
+  when: isBehaviorPack,
   setup(api) {
     api.file({
-      include: '**/*.json.ts',
+      include: 'data/**/*.json.ts',
       async transform(file, ctx) {
         const value = await ctx.evaluate(file);
         return [
@@ -19,6 +20,7 @@ const templates = definePlugin({
 
 const runtime = definePlugin({
   name: 'runtime-label',
+  when: isBehaviorPack,
   setup(api) {
     api.rolldown({
       name: 'runtime-label',
@@ -37,15 +39,31 @@ const runtime = definePlugin({
   },
 });
 
+const base = {
+  packs: {
+    gameplay: { input: 'packs/gameplay', output: 'dist/gameplay' },
+    resources: { input: 'packs/resources', output: 'dist/resources' },
+  },
+  plugins: [templates, runtime],
+};
+
 export default defineConfig({
-  packs: ['packs/*'],
-  outDir: 'dist',
-  plugins: [
-    apply(templates, { packs: ['gameplay'], include: 'data/**' }),
-    apply(runtime, { packs: ['gameplay'] }),
-  ],
   profiles: {
-    release: { scripts: { minify: true } },
-    trace: { scripts: { sourcemap: true } },
+    default: base,
+    deploy: {
+      ...base,
+      packs: {
+        gameplay: { ...base.packs.gameplay, output: 'build/behavior/gameplay' },
+        resources: { ...base.packs.resources, output: 'build/resources/resources' },
+      },
+    },
+    release: {
+      ...base,
+      packs: { ...base.packs, gameplay: { ...base.packs.gameplay, scripts: { minify: true } } },
+    },
+    trace: {
+      ...base,
+      packs: { ...base.packs, gameplay: { ...base.packs.gameplay, scripts: { sourcemap: true } } },
+    },
   },
 });

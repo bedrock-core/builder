@@ -1,4 +1,10 @@
 {
   "extends": "./manifest.json",
-  "header": { "name": "Module Artifacts Test" }
+  "header": {
+    "name": "Module Artifacts Test",
+    "description": "Builder module fixture",
+    "uuid": "b6d84fb5-d77d-4c8f-a526-fb2cb6ec8e50",
+    "version": "1.0.0",
+    "min_engine_version": "1.26.0"
+  }
 }

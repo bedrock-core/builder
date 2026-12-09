@@ -61,13 +61,22 @@ const summary = definePlugin({
 });
 
 export default defineConfig({
-  packs: { gameplay: 'packs/gameplay' },
-  concurrency: 2,
-  plugins: [
-    generator({ generatedImports: { '@bedrock-core/generated/input': 'input' } }),
-    input,
-    side,
-    summary,
-  ],
-  scripts: { generatedImports: { '@bedrock-core/generated/settings': 'generator:gameplay:data/settings.json' } },
+  profiles: {
+    default: {
+      packs: {
+        gameplay: {
+          input: 'packs/gameplay',
+          output: 'dist/gameplay',
+          scripts: { generatedImports: { '@bedrock-core/generated/settings': 'generator:gameplay:data/settings.json' } },
+        },
+      },
+      concurrency: 2,
+      plugins: [
+        generator({ generatedImports: { '@bedrock-core/generated/input': 'input' } }),
+        input,
+        side,
+        summary,
+      ],
+    },
+  },
 });

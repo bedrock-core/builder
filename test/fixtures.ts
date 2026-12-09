@@ -10,7 +10,7 @@ export const cli = fileURLToPath(new URL('../src/cli.ts', import.meta.url));
 const sdk = new URL('../src/', import.meta.url).href;
 const rolldown = import.meta.resolve('rolldown');
 
-type Fixture = 'basic' | 'manifest-profiles' | 'generator' | 'generator-addon' | 'generated-imports' | 'incremental' | 'guides' | 'validation' | 'server-loot' | 'json-compat' | 'module-artifacts' | 'basic-ui' | 'library-ui' | 'i18n';
+type Fixture = 'basic' | 'manifest-profiles' | 'generator' | 'generator-addon' | 'generated-imports' | 'incremental' | 'guides' | 'validation' | 'server-loot' | 'json-compat' | 'module-artifacts' | 'basic-ui' | 'library-ui' | 'i18n' | 'pack-scripts';
 
 export async function setup(t: TestContext, fixture: Fixture = 'basic') {
   const root = await mkdtemp(join(tmpdir(), 'bedrock-core-builder-test-'));
@@ -31,7 +31,7 @@ export async function setup(t: TestContext, fixture: Fixture = 'basic') {
     await writeFile(path, config.replaceAll('../../src/', sdk).replace('\'rolldown\'', JSON.stringify(rolldown)));
   }
 
-  if (['basic-ui', 'guides', 'validation', 'server-loot', 'generator', 'generator-addon', 'generated-imports', 'incremental'].includes(fixture)) {
+  if (['basic-ui', 'guides', 'validation', 'server-loot', 'generator', 'generator-addon', 'generated-imports', 'incremental', 'pack-scripts'].includes(fixture)) {
     const modules = fileURLToPath(new URL('../node_modules', import.meta.url));
 
     await symlink(modules, join(root, 'node_modules'), process.platform === 'win32' ? 'junction' : 'dir');

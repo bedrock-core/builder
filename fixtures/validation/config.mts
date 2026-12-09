@@ -3,6 +3,12 @@ import { generator } from '@bedrock-core/builder-generator';
 import { validation } from '@bedrock-core/builder-validation';
 
 export default defineConfig({
-  packs: { gameplay: 'packs/BP' },
-  plugins: [validation({ mode: 'strict' }), generator()],
+  profiles: {
+    default: {
+      packs: {
+        gameplay: { input: 'packs/BP', output: 'dist/gameplay' },
+      },
+      plugins: [validation({ mode: 'strict' }), generator()],
+    },
+  },
 });

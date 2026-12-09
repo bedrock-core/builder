@@ -1,5 +1,14 @@
+const base = {
+  packs: {
+    gameplay: { input: 'packs/gameplay', output: 'dist/gameplay' },
+    resources: { input: 'packs/resources', output: 'dist/resources' },
+  },
+  plugins: [{ module: './rules.mts' }],
+};
+
 export default {
-  packs: ['packs/*'],
-  plugins: [{ module: './rules.mts', packs: ['gameplay'] }],
-  profiles: { test: { manifestPath: 'packs/gameplay/manifest.test.json' } },
+  profiles: {
+    default: base,
+    test: { ...base, packs: { ...base.packs, gameplay: { ...base.packs.gameplay, manifest: 'manifest.test.json' } } },
+  },
 };

@@ -1,5 +1,4 @@
 {
-  "$schema": "https://bedrock-core.drav.dev/schemas/builder/beta/config.schema.json",
   "targetVersion": "1.26.50",
   "name": "{{DISPLAY_NAME}}",
   "description": "{{DESCRIPTION}}",

@@ -1,7 +1,12 @@
+const packs = {
+  gameplay: { input: 'packs/gameplay', output: 'dist/gameplay' },
+  resources: { input: 'packs/resources', output: 'dist/resources' },
+};
+
 export default {
-  packs: { gameplay: 'packs/gameplay', resources: 'packs/resources' },
   profiles: {
-    test: { manifestPath: 'packs/gameplay/manifest.test.json' },
-    preview: { manifestPath: 'packs/gameplay/manifest.preview.ts' },
+    default: { packs },
+    test: { packs: { ...packs, gameplay: { ...packs.gameplay, manifest: 'manifest.test.json' } } },
+    preview: { packs: { ...packs, gameplay: { ...packs.gameplay, manifest: 'manifest.preview.ts' } } },
   },
 };

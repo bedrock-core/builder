@@ -1,6 +1,6 @@
 import { loadPlugin } from './config.ts';
 import type { ResolvedConfig } from './config.ts';
-import type { PackCondition, PackInfo, PluginApplication } from './index.ts';
+import type { BuildPlugin, PackCondition, PackInfo } from './index.ts';
 
 export function matchPacks(packs: readonly PackInfo[], when: PackCondition | undefined, name: string) {
   if (when === undefined) {
@@ -29,35 +29,13 @@ export function withLinkedPacks(owners: readonly PackInfo[], packs: readonly Pac
   return packs.filter(pack => ids.has(pack.id) || pack.dependencies.some(id => ownerIds.has(id)));
 }
 
-type SelectedPlugin = { plugin: PluginApplication['plugin']; include?: PluginApplication['include']; owners: readonly PackInfo[] };
+type SelectedPlugin = { plugin: BuildPlugin; owners: readonly PackInfo[] };
 
 export async function selectPlugins(config: ResolvedConfig, packs: readonly PackInfo[], track: (file: string) => void) {
-  const byId = new Set(packs.map(pack => pack.id));
   const configured = await Promise.all(config.plugins.map(entry => loadPlugin(entry, config, track)));
-  const explicit = configured.map(({ plugin, packs: ids, include }): SelectedPlugin => {
-    for (const id of ids ?? []) {
-      if (!byId.has(id)) {
-        throw new Error('Unknown pack ' + id + ' in plugin ' + plugin.name);
-      }
-    }
-
-    const candidates = ids ? packs.filter(pack => ids.includes(pack.id)) : packs;
-    const owners = matchPacks(candidates, plugin.when, plugin.name);
-
-    if (ids) {
-      const selected = new Set(owners);
-
-      for (const pack of candidates) {
-        if (!selected.has(pack)) {
-          console.warn('Plugin "' + plugin.name + '" skipped incompatible pack "' + pack.id + '" (' + pack.kind + ').');
-        }
-      }
-    }
-
-    return { plugin, include, owners };
-  });
+  const explicit = configured.map(plugin => ({ plugin, owners: matchPacks(packs, plugin.when, plugin.name) }));
   const explicitNames = new Set(explicit.map(({ plugin }) => plugin.name));
-  const implicit = new Map<string, { plugin: SelectedPlugin['plugin']; owners: PackInfo[]; considered: Set<string> }>();
+  const implicit = new Map<string, { plugin: BuildPlugin; owners: PackInfo[]; considered: Set<string> }>();
   const pending = explicit.filter(application => application.owners.length > 0);
 
   for (const { plugin, owners } of pending) {
@@ -78,7 +56,7 @@ export async function selectPlugins(config: ResolvedConfig, packs: readonly Pack
       let entry = implicit.get(requirement.name);
 
       if (!entry) {
-        const { plugin: required } = await loadPlugin({ module: requirement.module }, config, track);
+        const required = await loadPlugin({ module: requirement.module }, config, track);
 
         if (required.name !== requirement.name) {
           throw new Error(requirement.module + ' must provide the ' + requirement.name + ' plugin');

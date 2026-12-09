@@ -1,9 +1,9 @@
 import { Localizations } from './languages.ts';
 import { isDeepStrictEqual } from 'node:util';
 import { glob, readFile, stat } from 'node:fs/promises';
-import { dirname, join, relative, resolve } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { rolldown } from 'rolldown';
-import { addonArtwork } from './artwork.ts';
+import { packIcons } from './artwork.ts';
 import { BuildCache, digest } from './cache.ts';
 import type { ObserveFiles } from './cache.ts';
 import { Compiler, javascript, sourceKey } from './compiler.ts';
@@ -23,7 +23,7 @@ import { matchPacks, selectPlugins, withLinkedPacks } from './plugin-packs.ts';
 import { ModuleTransforms, moduleTarget } from './module-transforms.ts';
 import type { ModuleEmission, RegisteredModuleRule } from './module-transforms.ts';
 import { native } from './native.ts';
-import type { ArtifactClaim, GeneratedFile, Pack, SourceCopy } from './native.ts';
+import type { ArtifactClaim, GeneratedFile, Pack, PublicationTarget, SourceCopy } from './native.ts';
 
 export interface BuildOptions {
   config?: string;
@@ -47,6 +47,12 @@ function outputPath(path: string): string {
   return path;
 }
 
+function includesDirectory(parent: string, directory: string) {
+  const path = relative(parent, directory);
+
+  return path !== '..' && !path.startsWith('..' + sep) && !isAbsolute(path);
+}
+
 function patterns(value: string | readonly string[]): readonly string[] {
   const values = typeof value === 'string' ? [value] : value;
 
@@ -60,30 +66,34 @@ function patterns(value: string | readonly string[]): readonly string[] {
 async function prepareProject(options: BuildOptions, inputs: ReturnType<typeof trackConfigInputs>, host?: BuildHost) {
   const config = await resolveConfig(options.config, options.profile, inputs.track);
 
-  host?.output?.(resolve(config.root, config.output));
   const { packs, manifestInputs, manifestSources } = await resolvePacks(config, host?.observe);
   const manifestInput = (file: FileRef) => isManifestSource(file.path) || manifestSources.has(sourceKey(file.absolutePath));
 
   host?.observe?.(manifestInputs);
   const byId = new Map(packs.map(pack => [pack.id, pack]));
+  const packOutputs = new Map(config.packs.map(({ id, output }) => [id, output]));
+
+  for (const output of packOutputs.values()) {
+    host?.output?.(output);
+  }
+
   const rules: RegisteredRule[] = [];
   const hooks: ScopedHook[] = [];
   const moduleRules: RegisteredModuleRule[] = [];
   const validators: { name: string; pack: PackInfo; run: Parameters<PluginApi['validate']>[0] }[] = [];
   const packSetValidators: { packs: readonly PackInfo[]; run: Parameters<PluginApi['validatePackSet']>[0] }[] = [];
   const finalizers: { name: string; pack: PackInfo; handler: Parameters<PluginApi['finalize']>[0] }[] = [];
-  const extraOutputs = new Map<string, { directory: string; produce: Parameters<PluginApi['outputDirectory']>[1] }>();
-  const packFolders = new Set(packs.map(pack => pack.id.toLowerCase()));
+  const extraOutputs = new Map<string, { label: string; produce: Parameters<PluginApi['outputDirectory']>[1] }>();
 
   const applications = await selectPlugins(config, packs, inputs.track);
 
-  for (const { plugin, owners, include } of applications) {
+  for (const { plugin, owners } of applications) {
     const select = ({ when, includeLinked }: CompilerPackSelection = {}) =>
       matchPacks(includeLinked ? withLinkedPacks(owners, packs) : owners, when, plugin.name);
 
     await plugin.setup({
       javascript, parseJson, bundle: rolldown,
-      root: config.root, packs, selectedPacks: owners, output: resolve(config.root, config.output),
+      root: config.root, packs, selectedPacks: owners,
       observe: paths => host?.observe?.(paths),
       module(rule) {
         if (!rule || typeof rule.transform !== 'function'
@@ -101,7 +111,6 @@ async function prepareProject(options: BuildOptions, inputs: ReturnType<typeof t
         moduleRules.push({
           name: plugin.name + ':' + moduleRules.length, packs: selected.map(pack => pack.id), rule,
           files: new native.FileMatcher(patterns(rule.include), rule.exclude ? patterns(rule.exclude) : undefined),
-          scope: include === undefined ? undefined : new native.FileMatcher(patterns(include)),
         });
       },
       file(rule) {
@@ -114,14 +123,10 @@ async function prepareProject(options: BuildOptions, inputs: ReturnType<typeof t
         const selected = matchPacks(owners, rule.when, plugin.name);
 
         if (selected.length) {
-          rules.push({ name: plugin.name, scope: { packs: selected.map(pack => pack.id), include }, rule });
+          rules.push({ name: plugin.name, packs: selected.map(pack => pack.id), rule });
         }
       },
       validate(run, selection) {
-        if (include !== undefined) {
-          throw new Error('Pack validation accepts pack scope only: ' + plugin.name);
-        }
-
         const selected = matchPacks(owners, selection?.when, plugin.name);
 
         for (const pack of selected) {
@@ -129,10 +134,6 @@ async function prepareProject(options: BuildOptions, inputs: ReturnType<typeof t
         }
       },
       validatePackSet(run, selection) {
-        if (include !== undefined) {
-          throw new Error('Pack validation accepts pack scope only: ' + plugin.name);
-        }
-
         const selected = matchPacks(owners, selection?.when, plugin.name);
 
         if (selected.length) {
@@ -151,23 +152,22 @@ async function prepareProject(options: BuildOptions, inputs: ReturnType<typeof t
         }
       },
       outputDirectory(path, produce) {
-        const directory = outputPath(path);
-        const key = directory.toLowerCase();
+        if (typeof path !== 'string' || !path.trim() || path.includes('\0') || typeof produce !== 'function') {
+          throw new Error('Invalid output directory from ' + plugin.name);
+        }
 
-        if (typeof produce !== 'function' || packFolders.has(key.split('/')[0]) || key.startsWith('.bedrock-core')
-          || [...extraOutputs.keys()].some(path => key === path || key.startsWith(path + '/') || path.startsWith(key + '/'))) {
+        const directory = resolve(config.root, path);
+
+        if ([...extraOutputs.keys()].some(path => includesDirectory(path, directory) || includesDirectory(directory, path))) {
           throw new Error('Conflicting output directory from ' + plugin.name + ': ' + directory);
         }
 
-        extraOutputs.set(key, { directory, produce });
+        extraOutputs.set(directory, { label: path, produce });
+        host?.output?.(directory);
       },
       rolldown(hook, { target = 'runtime', ...selection } = {}) {
         if (!hook?.name || (target !== 'runtime' && target !== 'build-time')) {
           throw new Error('Invalid Rolldown hook from ' + plugin.name);
-        }
-
-        if (include !== undefined) {
-          throw new Error('Set module path filters on the Rolldown hook for plugin ' + plugin.name);
         }
 
         const selected = select(selection);
@@ -205,42 +205,41 @@ async function prepareProject(options: BuildOptions, inputs: ReturnType<typeof t
   }
 
   const schedule = prepareJobs(config, packs, rules, (pack, rule) => matchedFiles(config, pack, rule, manifestInput),
-    (pack, target) => (target === 'runtime' && Boolean(config.scripts.rolldown?.plugins?.length))
+    (pack, target) => (target === 'runtime' && Boolean(config.packScripts.get(pack.id)?.rolldown?.plugins?.length))
       || hooks.some(hook => hook.target === target && (hook.packs?.includes(pack.id) ?? true))
       || moduleRules.some(entry => moduleTarget(entry.rule) === target && entry.rule.cache === undefined
         && (entry.packs?.includes(pack.id) ?? true)), finalizers.length > 0);
 
-  return { config, packs, byId, configKey: inputs.cacheKey(), manifestInputs, manifestInput, hooks, moduleRules, finalizers, validators, packSetValidators, extraOutputs, schedule };
+  return { config, packs, byId, configKey: inputs.cacheKey(), manifestInputs, manifestInput, hooks, moduleRules, finalizers, validators, packSetValidators, extraOutputs, schedule, packOutputs };
 }
 
-function matchedFiles(config: ResolvedConfig, pack: Pack, { rule, scope }: RegisteredRule, manifestInput: (file: FileRef) => boolean) {
-  if (scope.packs && !scope.packs.includes(pack.id)) {
+function matchedFiles(config: ResolvedConfig, pack: Pack, { rule, packs }: RegisteredRule, manifestInput: (file: FileRef) => boolean) {
+  if (!packs.includes(pack.id)) {
     return [];
   }
 
   const include = patterns(rule.include);
-  const within = scope.include === undefined ? undefined : patterns(scope.include);
   const labels = pack.files.map(file => rule.projectRelative ? packRelative(config.root, file.absolutePath) : file.path);
   const matched = new Set(native.matchFiles(labels, include));
   const excluded = new Set(rule.exclude ? native.matchFiles(labels, patterns(rule.exclude)) : []);
-  const scoped = within ? new Set(native.matchFiles(pack.files.map(file => file.path), within)) : undefined;
 
   return pack.files.filter((file, index) => (rule.readManifests || !manifestInput(file))
-    && matched.has(labels[index]) && !excluded.has(labels[index]) && (scoped?.has(file.path) ?? true));
+    && matched.has(labels[index]) && !excluded.has(labels[index]));
 }
 
 export async function plan(options: BuildOptions = {}) {
   using inputs = trackConfigInputs(false);
-  const { config, packs, hooks, moduleRules, manifestInputs, schedule, validators, finalizers } = await prepareProject(options, inputs);
+  const { config, packs, hooks, moduleRules, manifestInputs, schedule, validators, finalizers, packOutputs } = await prepareProject(options, inputs);
 
   return {
     config: config.path,
     profile: config.profile,
-    output: config.output,
     manifestInputs,
     graph: schedule.report,
     packs: packs.map(pack => ({
       id: pack.id,
+      input: pack.root,
+      output: packOutputs.get(pack.id)!,
       kind: pack.kind,
       moduleTypes: pack.moduleTypes,
       uuid: pack.uuid,
@@ -273,7 +272,7 @@ const typeScript = /\.(?:[cm]?ts|tsx)$/i;
 
 export async function build(options: BuildOptions = {}, host?: BuildHost) {
   using configInputs = trackConfigInputs(options.cache !== false, host?.observe);
-  const { config, packs, byId, configKey, hooks, moduleRules, finalizers, validators, packSetValidators, extraOutputs, schedule, manifestInput } = await prepareProject(options, configInputs, host);
+  const { config, packs, byId, configKey, hooks, moduleRules, finalizers, validators, packSetValidators, extraOutputs, schedule, manifestInput, packOutputs } = await prepareProject(options, configInputs, host);
   const overlay = new Map<string, string>();
   const artifacts = new Map<string, JsonArtifactModule>();
   const ledger = new native.ArtifactLedger();
@@ -293,7 +292,7 @@ export async function build(options: BuildOptions = {}, host?: BuildHost) {
     }
   }, host?.observe ?? (() => {}));
   const moduleTransforms = new ModuleTransforms(config.root, config.profile, configKey, moduleRules, cache);
-  const compiler = new Compiler(config.root, packs, config.scripts, hooks, overlay, artifacts, cache, moduleTransforms, virtual);
+  const compiler = new Compiler(config.root, packs, config.packScripts, hooks, overlay, artifacts, cache, moduleTransforms, virtual);
   const localizations = new Localizations();
   const moduleClaims = new Map<string, FileArtifact[]>();
   const compilations: { id: string; status: 'executed' | 'cached' }[] = [];
@@ -459,8 +458,8 @@ export async function build(options: BuildOptions = {}, host?: BuildHost) {
   }
 
   async function manifests(job: string) {
-    const artwork = await addonArtwork(packs, config.artwork);
-    const outputs: Output[] = artwork.map(artifact => ({ artifact, replace: true }));
+    const icons = await packIcons(packs);
+    const outputs: Output[] = icons.map(artifact => ({ artifact, replace: true }));
 
     for (const pack of packs) {
       const manifestCode = JSON.stringify(pack.manifest);
@@ -789,14 +788,35 @@ export async function build(options: BuildOptions = {}, host?: BuildHost) {
       }
     }
 
-    const outputs = await Promise.all([...extraOutputs.values()].map(async ({ directory, produce }) => {
+    const registry = '.bedrock-core/plugin-outputs/' + digest(config.profile);
+    const registryPath = registry + '/directories.json';
+    const readRegistry = () => readFile(join(config.root, registryPath), 'utf8').catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT' || error.code === 'ENOTDIR') {
+        return '[]';
+      }
+
+      throw error;
+    });
+    const previousRegistry = await readRegistry();
+    const previous: unknown = JSON.parse(previousRegistry);
+
+    if (!Array.isArray(previous) || previous.some(path => typeof path !== 'string' || path.includes('\0') || !isAbsolute(path))) {
+      throw new Error('Invalid Builder plugin output registry: ' + join(config.root, registryPath));
+    }
+
+    const destinationFor = (directory: string) => previous.find(path => includesDirectory(path, directory)) ?? directory;
+    const stagingFor = (directory: string) => '.plugin-output/' + digest(sourceKey(directory));
+    const outputs = await Promise.all([...extraOutputs].map(async ([directory, { label, produce }]) => {
       const reports: typeof compilations = [];
+      const destination = destinationFor(directory);
+      const suffix = relative(destination, directory).replaceAll(sep, '/');
+      const staging = stagingFor(destination) + (suffix ? '/' + suffix : '');
       const files = await produce({
         async reuse(key, compute) {
           const result = await cache.run(['output-directory', configKey, directory, key], configKey !== undefined,
             async trace => compute((path, kind) => kind === 'path' ? trace.path(path) : trace.file(path)));
 
-          reports.push({ id: 'output:' + directory, status: result.status });
+          reports.push({ id: 'output:' + label, status: result.status });
 
           return result.value;
         },
@@ -804,7 +824,7 @@ export async function build(options: BuildOptions = {}, host?: BuildHost) {
 
       return {
         files: files.map(({ path, content }) => ({
-          outputPath: directory + '/' + outputPath(path), contents: Buffer.from(content),
+          outputPath: staging + '/' + outputPath(path), contents: Buffer.from(content),
         })),
         reports,
       };
@@ -822,8 +842,35 @@ export async function build(options: BuildOptions = {}, host?: BuildHost) {
       generated.set(key, { ...file, replace: false });
     }
 
-    const snapshot = native.stagePublication(config.root, config.output, packs.map(pack => pack.root), copies,
-      [...generated.values()].map(({ outputPath, contents }) => ({ outputPath, contents })));
+    const targets: PublicationTarget[] = packs.map(pack => ({ staged: pack.id, uuid: pack.uuid, directory: packOutputs.get(pack.id)! }));
+    // Keep an owned ancestor when a producer moves its files further into that directory.
+    const generatedDirectories = [...new Set([...extraOutputs.keys()].map(destinationFor))];
+    const retired = previous.filter(path => !generatedDirectories.some(directory =>
+      includesDirectory(directory, path) || includesDirectory(path, directory)));
+
+    const publishRegistry = generatedDirectories.length > 0 || retired.length > 0;
+
+    if (publishRegistry) {
+      generated.set(registryPath, { outputPath: registryPath, contents: Buffer.from(JSON.stringify(generatedDirectories)), replace: false });
+      targets.push({ staged: registry, directory: join(config.root, registry) });
+    }
+
+    targets.push(...generatedDirectories.map(directory => ({ staged: stagingFor(directory), directory, profile: config.profile })));
+
+    for (const directory of retired) {
+      host?.output?.(directory);
+      targets.push({ staged: stagingFor(directory), directory, profile: config.profile, clear: true });
+    }
+
+    const declarations = '.bedrock-core/generated';
+
+    targets.push({
+      staged: declarations,
+      directory: join(config.root, declarations),
+      clear: ![...generated.keys()].some(path => path.startsWith(declarations + '/')),
+    });
+    const snapshot = native.stagePublication(config.root, packs.map(pack => pack.root), config.protectedInputs, copies,
+      [...generated.values()].map(({ outputPath, contents }) => ({ outputPath, contents })), targets);
 
     try {
       const failures: unknown[] = [];
@@ -852,6 +899,12 @@ export async function build(options: BuildOptions = {}, host?: BuildHost) {
 
       for (const { packs: selected, run } of packSetValidators) {
         await run({ directory: snapshot.directory, packs: selected });
+      }
+
+      snapshot.stageTargets();
+
+      if (publishRegistry && await readRegistry() !== previousRegistry) {
+        throw new Error('Plugin output directories changed during the build: ' + config.profile);
       }
 
       if (host?.beforeCommit && !await host.beforeCommit()) {
@@ -885,7 +938,8 @@ export async function build(options: BuildOptions = {}, host?: BuildHost) {
 
         case 'script': {
           const { pack, entry } = job;
-          const { value: result, status } = await compiler.bundle(pack, entry, virtual.get(pack.id)!, config.output);
+          const output = packOutputs.get(pack.id)!;
+          const { value: result, status } = await compiler.bundle(pack, entry, virtual.get(pack.id)!, output);
 
           return () => {
             consume(result.inputs.filter(path => typeScript.test(path)));
@@ -922,7 +976,8 @@ export async function build(options: BuildOptions = {}, host?: BuildHost) {
   }
 
   return {
-    profile: config.profile, output: config.output, packs: packs.map(pack => pack.id),
+    profile: config.profile, packs: packs.map(pack => pack.id),
+    packOutputs: Object.fromEntries(packOutputs),
     files: copied + generated.size,
     compilations: [...compilations, ...compiler.compilations.sort((a, b) => a.id.localeCompare(b.id))],
     artifacts: [...generated.values()].map(({ outputPath, id, category }) => ({ path: outputPath, id, category })),

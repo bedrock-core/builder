@@ -14,7 +14,7 @@ export function createModuleEvaluator(root: string, dependencyRoot = root): File
     id: 'standalone', kind: 'resource', moduleTypes: [], root, uuid: '', manifest: {}, files: [], displayKeys: [],
     externals: [], entries: [], dependencies: [],
   };
-  const compiler = new Compiler(dependencyRoot, [pack], {}, [], new Map(), new Map(), cache,
+  const compiler = new Compiler(dependencyRoot, [pack], new Map(), [], new Map(), new Map(), cache,
     new ModuleTransforms(root, 'default', undefined, [], cache));
 
   return (file, options) => compiler.evaluateModule(pack, file, options);

@@ -1,7 +1,11 @@
 {
   "extends": "./manifest.json",
   "header": {
-    "description": "Selected test description"
+    "name": "pack.name",
+    "description": "Selected test description",
+    "uuid": "a08112e3-a974-4afe-b006-6afc6110fe59",
+    "version": "3.2.1",
+    "min_engine_version": "1.26.50"
   },
   "modules": [
     {

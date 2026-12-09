@@ -9,7 +9,7 @@ import { build } from '../src/build.ts';
 import { run, setup } from './fixtures.ts';
 
 const sourceDir = 'packs/resources/texts';
-const declarations = 'dist/.bedrock-core/generated/i18n/resources';
+const declarations = '.bedrock-core/generated/i18n/resources';
 
 async function put(root: string, name: string, content: string) {
   const file = join(root, name);
@@ -182,13 +182,14 @@ test('localized resource packs share downloads and use one typed vanilla extensi
   manifest.modules[0].uuid = '8814f779-0ac5-4e31-bb5c-9727dc581cf3';
   await put(root, 'packs/annex/manifest.json', JSON.stringify(manifest));
   const config = await put(root, 'config.mts', (await text(root, 'config.mts'))
-    .replace('resources: \'packs/resources\'', 'resources: \'packs/resources\', annex: \'packs/annex\'')
+    .replace('resources: { input: \'packs/resources\', output: \'dist/resources\' },',
+      'resources: { input: \'packs/resources\', output: \'dist/resources\' },\n        annex: { input: \'packs/annex\', output: \'dist/annex\' },')
     .replace('i18n()', 'i18n({ vanilla: true, vanillaLangUrlTemplate: \'https://example.invalid/{locale}.lang\' })'));
   const requests = t.mock.method(globalThis, 'fetch', async () => new Response('item.map.name=Map\n'));
 
   await build({ config });
   assert.equal(requests.mock.callCount(), 2);
-  const generated = join(root, 'dist/.bedrock-core/generated/i18n');
+  const generated = join(root, '.bedrock-core/generated/i18n');
   const types = (await readdir(generated, { recursive: true })).filter(file => file.endsWith('.d.ts'));
 
   assert.equal(types.length, 6);

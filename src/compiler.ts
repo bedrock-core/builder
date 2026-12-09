@@ -44,7 +44,7 @@ export interface JsonArtifactModule {
 export class Compiler {
   readonly #virtual: ReadonlyMap<string, ReadonlyMap<string, VirtualModule>>;
   readonly #project: string;
-  readonly #runtimeOptions: ScriptOptions;
+  readonly #packScripts: ReadonlyMap<string, ScriptOptions>;
   readonly #hooks: readonly ScopedHook[];
   readonly #nativeModules: Set<string>;
   readonly #overlay: ReadonlyMap<string, string>;
@@ -54,10 +54,10 @@ export class Compiler {
   readonly compilations: { id: string; status: 'executed' | 'cached' }[] = [];
   readonly #evaluations = new Map<string, ReturnType<Compiler['compileAndEvaluate']>>();
 
-  constructor(project: string, packs: readonly Pack[], options: ScriptOptions, hooks: readonly ScopedHook[], overlay: ReadonlyMap<string, string>, artifacts: ReadonlyMap<string, JsonArtifactModule>, cache: BuildCache, modules: ModuleTransforms, virtualModules: ReadonlyMap<string, ReadonlyMap<string, VirtualModule>> = new Map()) {
+  constructor(project: string, packs: readonly Pack[], packScripts: ReadonlyMap<string, ScriptOptions>, hooks: readonly ScopedHook[], overlay: ReadonlyMap<string, string>, artifacts: ReadonlyMap<string, JsonArtifactModule>, cache: BuildCache, modules: ModuleTransforms, virtualModules: ReadonlyMap<string, ReadonlyMap<string, VirtualModule>> = new Map()) {
     this.#virtual = virtualModules;
     this.#project = project;
-    this.#runtimeOptions = options;
+    this.#packScripts = packScripts;
     this.#hooks = hooks;
     this.#overlay = overlay;
     this.#artifacts = artifacts;
@@ -91,7 +91,7 @@ export class Compiler {
   }
 
   async bundle(pack: Pack, entry: ScriptEntry, virtual: ReadonlyMap<string, VirtualModule>, outputDirectory: string) {
-    const { rolldown: extra, ...settings } = this.#runtimeOptions;
+    const { rolldown: extra, ...settings } = this.#packScripts.get(pack.id) ?? {};
     const hooks = [...this.#plugins(pack, 'runtime'), ...(extra?.plugins ?? [])];
     const rules = this.#modules.rules(pack, 'runtime');
     const transforms = this.#modules.identity(pack, rules);
@@ -100,16 +100,16 @@ export class Compiler {
     return this.#cache.run(
       ['runtime', VERSION, this.#project, pack.id, pack.root, pack.externals, [...this.#nativeModules], entry, outputDirectory, settings, transforms, beforeEntry],
       !hooks.length && this.#modules.reusable(rules),
-      trace => this.#bundle(pack, entry, virtual, beforeEntry, outputDirectory, hooks, rules, trace),
+      trace => this.#bundle(pack, entry, virtual, beforeEntry, outputDirectory, settings, hooks, rules, trace),
     );
   }
 
-  async #bundle(pack: Pack, entry: ScriptEntry, virtual: ReadonlyMap<string, VirtualModule>, beforeEntry: readonly string[], outputDirectory: string, hooks: readonly Plugin[], rules: readonly RegisteredModuleRule[], trace: InputTrace) {
+  async #bundle(pack: Pack, entry: ScriptEntry, virtual: ReadonlyMap<string, VirtualModule>, beforeEntry: readonly string[], outputDirectory: string, settings: ScriptOptions, hooks: readonly Plugin[], rules: readonly RegisteredModuleRule[], trace: InputTrace) {
     const nativeModules = this.#nativeModules;
     const declaredModules = new Set(pack.externals);
     const inputs = new Set<string>();
     const emissions: ModuleEmission[] = [];
-    const tsconfig = this.#runtimeOptions.tsconfig;
+    const { tsconfig, generatedImports, minify = false, sourcemap = false } = settings;
     const sourcePath = join(pack.root, entry.source);
     const entryId = sourceKey(sourcePath);
 
@@ -148,7 +148,7 @@ export class Compiler {
 
           return null;
         },
-      }, this.#generated(pack, virtual, trace), this.#files(inputs, trace, this.#runtimeOptions.generatedImports),
+      }, this.#generated(pack, virtual, trace), this.#files(inputs, trace, generatedImports),
       ...this.#modules.plugins(pack, 'runtime', rules, trace, emissions), ...hooks],
     });
 
@@ -156,10 +156,10 @@ export class Compiler {
       const result = await bundle.generate({
         format: 'esm',
         entryFileNames: entry.output,
-        dir: resolve(this.#project, outputDirectory, pack.id),
+        dir: outputDirectory,
         codeSplitting: false,
-        minify: this.#runtimeOptions.minify ?? false,
-        sourcemap: this.#runtimeOptions.sourcemap ?? false,
+        minify,
+        sourcemap,
       });
 
       return {
@@ -213,7 +213,7 @@ export class Compiler {
   }
 
   private async compileAndEvaluate(pack: Pack, file: FileRef, options: ModuleEvaluationOptions) {
-    const tsconfig = options.tsconfig ?? this.#runtimeOptions.tsconfig;
+    const tsconfig = options.tsconfig ?? this.#packScripts.get(pack.id)?.tsconfig;
     const hooks = this.#plugins(pack, 'build-time');
     const rules = this.#modules.rules(pack, 'build-time');
     const transforms = this.#modules.identity(pack, rules);

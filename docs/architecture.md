@@ -4,9 +4,32 @@
 
 ## Build flow
 
-1. **Resolve the project.** Read the selected profile, discover packs, and resolve manifest identities, local links, and script entries.
+1. **Resolve the profile.** Read its named pack inputs, load its plugins, and resolve manifest identities, local links, and script entries.
 2. **Produce artifacts.** Register work for eligible packs, run file jobs in dependency order, and finalize pack content before bundling runtime entries.
-3. **Publish the outputs.** Stage the packs and any additional output directories registered by plugins. Validate the packs and commit one complete snapshot. Watch uses the same pipeline and reuses results with verified inputs.
+3. **Publish the outputs.** Stage the packs and any additional directories registered by plugins. Validate the staged packs, then publish the outputs to the destinations selected by the profile. Watch uses the same pipeline and reuses results with verified inputs.
+
+## Pack destinations
+
+Each profile maps pack IDs to an `input` and an `output`. Inputs are project-relative and outputs specify the exact pack directory. Outputs can be absolute or relative to the project. Set `manifest` to select an alternate source and `scripts` to override compiler settings on a pack.
+
+```mts
+export default {
+  profiles: {
+    test: {
+      packs: {
+        gameplay: {
+          input: 'packs/BP',
+          output: '../test-world/behavior_packs/example_bp',
+          scripts: { tsconfig: 'tsconfig.test.json', sourcemap: true },
+        },
+        resources: { input: 'packs/RP', output: '../test-world/resource_packs/example_rp' },
+      },
+    },
+  },
+};
+```
+
+`build` and `watch` publish to those paths. `plan` reports them without writing packs. Plugins specify exact destinations for additional outputs. Builder writes editor declarations to the project's `.bedrock-core/generated` directory. An existing nonempty pack destination must contain a `manifest.json` with the same pack UUID. Builder stages the configured outputs together and rolls back replacements if publication fails.
 
 ## Feature ownership
 

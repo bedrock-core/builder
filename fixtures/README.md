@@ -6,8 +6,9 @@ copy the fixtures to temporary directories before running builds.
 
 | Fixture | Coverage |
 | --- | --- |
-| `basic` | Pack discovery, script entry points, custom hooks, and output ownership. |
-| `manifest-profiles` | Profile manifests, relative inheritance, dependencies, and artwork. |
+| `basic` | Pack discovery, script entry points, custom hooks, and output ownership. Run with `--profile deploy` to publish the two packs to separate directories under `build/`. |
+| `manifest-profiles` | Pack-level manifest selection, inheritance, dependencies, and pack icons. |
+| `pack-scripts` | Pack-specific TypeScript configuration, generated imports, and source maps for multiple script bundles and a generator-only resource pack. |
 | `json-compat` | JSONC and JSON5 pack files and strict JSON output. |
 | `generator`, `generator-addon` | JSON templates and related BP and RP assets. |
 | `generated-imports`, `module-artifacts` | Generated import dependencies and files emitted from module transforms. |

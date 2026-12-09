@@ -1,4 +1,8 @@
+const packs = { resources: { input: 'packs/resources', output: 'dist/resources' } };
+
 export default {
-  packs: { resources: 'packs/resources' },
-  profiles: { alternate: { manifestPath: 'packs/resources/manifest.test.jsonc' } },
+  profiles: {
+    default: { packs },
+    alternate: { packs: { resources: { ...packs.resources, manifest: 'manifest.test.jsonc' } } },
+  },
 };

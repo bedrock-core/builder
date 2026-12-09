@@ -1,0 +1,1 @@
+{ "compilerOptions": { "paths": { "pack-settings": ["./settings/companion.ts"] } } }

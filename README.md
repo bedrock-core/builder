@@ -1,6 +1,6 @@
 # @bedrock-core/builder
 
-Build tools for Minecraft Bedrock packs, with CLI scaffolding, build stages, plugins, and example projects.
+Build and deploy Minecraft Bedrock packs with configurable profiles and pack plugins.
 
 https://bedrock-core.drav.dev/docs/builder
 

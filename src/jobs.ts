@@ -1,11 +1,11 @@
 import type { ResolvedConfig } from './config.ts';
-import type { FileJobOptions, FileRef, FileRule, PluginScope } from './index.ts';
+import type { FileJobOptions, FileRef, FileRule } from './index.ts';
 import { native } from './native.ts';
 import type { Pack, ScriptEntry } from './native.ts';
 
 export interface RegisteredRule {
   name: string;
-  scope: PluginScope;
+  packs: readonly string[];
   rule: FileRule;
 }
 
@@ -104,9 +104,9 @@ export function prepareJobs(
     preparation = ['finalize'];
   }
 
-  const imports = Object.values(config.scripts.generatedImports ?? {});
-
   for (const pack of packs) {
+    const imports = Object.values(config.packScripts.get(pack.id)?.generatedImports ?? {});
+
     for (const entry of pack.entries) {
       jobs.push({
         id: 'script:' + pack.id + ':' + entry.source, kind: 'script', pack, entry,

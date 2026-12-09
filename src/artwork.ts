@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import type { ArtworkRouting, FileArtifact } from './index.ts';
+import type { FileArtifact } from './index.ts';
 import type { Pack } from './native.ts';
 
 const png = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
@@ -20,51 +20,40 @@ async function packIcon(pack: Pack): Promise<Buffer | undefined> {
   return bytes;
 }
 
-export async function addonArtwork(packs: readonly Pack[], routing: ArtworkRouting = {}): Promise<FileArtifact[]> {
+export async function packIcons(packs: readonly Pack[]): Promise<FileArtifact[]> {
   const artifacts: FileArtifact[] = [];
-  const owners = packs.filter(pack => pack.entries.length && pack.namespace !== undefined);
+  const resources = packs.filter(pack => pack.kind === 'resource');
+  const owners = packs.filter(pack => pack.kind === 'behavior' && pack.namespace !== undefined);
+  const icons = new Map(await Promise.all([...resources, ...owners.filter(owner =>
+    resources.some(resource => owner.dependencies.includes(resource.id)))].map(async pack => [pack.id, await packIcon(pack)] as const)));
 
-  for (const owner of owners) {
-    const candidates = packs.filter(pack => pack.kind === 'resource' && owner.dependencies.includes(pack.id));
+  for (const resource of resources) {
+    const ownIcon = icons.get(resource.id);
+    const textures = new Map<string, Buffer>();
 
-    if (!candidates.length) {
-      continue;
+    if (ownIcon) {
+      textures.set(resource.namespace ?? resource.id, ownIcon);
     }
 
-    const ownerIcon = await packIcon(owner);
-    const icons = new Map(await Promise.all(candidates.map(async pack => [pack.id, await packIcon(pack)] as const)));
+    for (const owner of owners) {
+      const namespace = owner.namespace!;
+      const icon = icons.get(owner.id) ?? ownIcon;
 
-    if (!ownerIcon && ![...icons.values()].some(Boolean)) {
-      continue;
+      if (icon && owner.dependencies.includes(resource.id) && !textures.has(namespace)) {
+        textures.set(namespace, icon);
+      }
     }
 
-    const explicit = routing.owner === owner.id || (routing.owner === undefined && owners.length === 1)
-      ? routing.resourcePack
-      : undefined;
-    const resource = explicit
-      ? candidates.find(pack => pack.id === explicit)
-      : candidates.length === 1 ? candidates[0] : undefined;
+    for (const [namespace, icon] of textures) {
+      const path = 'textures/' + namespace + '/pack_icon.png';
+      const authored = resource.files.find(file => file.path.toLowerCase() === path.toLowerCase());
 
-    if (!resource) {
-      const details = candidates.map(candidate => candidate.id).join(', ');
+      if (authored && !(await readFile(authored.absolutePath)).equals(icon)) {
+        throw new Error('Pack icon would overwrite a different texture: ' + path);
+      }
 
-      throw new Error('Pack ' + owner.id + ' needs an explicit resource destination; direct local candidates: ' + details);
+      artifacts.push({ pack: resource.id, path, kind: 'binary', content: icon });
     }
-
-    const bytes = ownerIcon ?? icons.get(resource.id);
-
-    if (!bytes) {
-      continue;
-    }
-
-    const path = 'textures/' + owner.namespace + '/pack_icon.png';
-    const original = resource.files.find(file => file.path.toLowerCase() === path.toLowerCase());
-
-    if (original && !(await readFile(original.absolutePath)).equals(bytes)) {
-      throw new Error('Artwork would overwrite a different texture: ' + path);
-    }
-
-    artifacts.push({ pack: resource.id, path, kind: 'binary', content: bytes });
   }
 
   return artifacts;

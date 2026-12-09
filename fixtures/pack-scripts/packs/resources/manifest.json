@@ -1,0 +1,4 @@
+{
+  "extends": "../../settings/manifest.ts",
+  "modules": [{ "type": "resources", "uuid": "f3df7700-cdcf-4296-ae7e-7278d0f94bfc" }]
+}

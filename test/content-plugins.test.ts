@@ -7,15 +7,9 @@ import { run, setup } from './fixtures.ts';
 
 test('builds localized guide navigation and keeps its sources private', async (t) => {
   const root = await setup(t, 'guides');
-  const config = join(root, 'config.mts');
-  const project = (await import(pathToFileURL(config).href)).default;
-
-  project.plugins[0].packs = ['gameplay', 'resources'];
-  await writeFile(config, 'export default ' + JSON.stringify(project));
   const planned = run(root, 'plan');
 
   assert.equal(planned.status, 0, planned.stderr);
-  assert.match(planned.stderr, /Plugin "guides" skipped incompatible pack "resources"/);
   const packs = JSON.parse(planned.stdout).packs as { id: string; fileRules: { plugin: string }[] }[];
 
   assert.deepEqual(packs.map(pack => [pack.id, pack.fileRules.map(rule => rule.plugin)]), [
@@ -43,7 +37,7 @@ test('builds localized guide navigation and keeps its sources private', async (t
   assert.match(await read('resources/texts/es_ES.lang'), /Primeros pasos/);
   assert.match(await read('resources/texts/en_US.lang'), /trail_ui\.core\.guides\.adm\.tip=.*Tip/);
   assert.match(await read('gameplay/scripts/main.js'), /trail_ui:guide_home/);
-  assert.match(await read('.bedrock-core/generated/guides/gameplay.d.ts'), /@bedrock-core\/generated\/guides\/gameplay/);
+  assert.match(await readFile(join(root, '.bedrock-core/generated/guides/gameplay.d.ts'), 'utf8'), /@bedrock-core\/generated\/guides\/gameplay/);
   assert.ok(!(await readdir(join(root, 'dist/gameplay'))).includes('guides'));
   const warm = build();
 
@@ -57,7 +51,7 @@ test('builds Guides content independently and rolls back a failed locale or link
   const config = join(root, 'config.mts');
   const project = (await import(pathToFileURL(config).href)).default;
 
-  project.plugins[0].options = { compileScreens: false, strictLocales: true, manifestPath: 'data/guide.json' };
+  project.profiles.default.plugins[0].options = { compileScreens: false, strictLocales: true, manifestPath: 'data/guide.json' };
   await writeFile(config, 'export default ' + JSON.stringify(project));
   await writeFile(join(root, 'packs/BP/scripts/main.ts'), 'export { default } from \'@bedrock-core/generated/guides/gameplay\';');
   const ready = run(root, 'build');
@@ -190,7 +184,7 @@ test('passes staged output to the optional Creator Tools CLI and retains the pre
   assert.equal(await readFile(output, 'utf8'), saved);
 });
 
-test('validates all eligible behavior packs and allows selection by pack ID', async (t) => {
+test('validates all eligible packs in the selected profile', async (t) => {
   const root = await setup(t, 'validation');
   const second = join(root, 'packs/LodgeBP');
 
@@ -203,8 +197,9 @@ test('validates all eligible behavior packs and allows selection by pack ID', as
   await writeFile(lodgeManifest, JSON.stringify(manifest));
 
   const config = join(root, 'config.mts');
-  const both = (await readFile(config, 'utf8')).replace('import { defineConfig }', 'import { apply, defineConfig }')
-    .replace('gameplay: \'packs/BP\'', 'gameplay: \'packs/BP\', lodge: \'packs/LodgeBP\'');
+  const originalConfig = await readFile(config, 'utf8');
+  const both = originalConfig.replace('gameplay: { input: \'packs/BP\', output: \'dist/gameplay\' },',
+    'gameplay: { input: \'packs/BP\', output: \'dist/gameplay\' },\n        lodge: { input: \'packs/LodgeBP\', output: \'dist/lodge\' },');
 
   await writeFile(config, both);
   const ready = run(root, 'build');
@@ -223,10 +218,12 @@ test('validates all eligible behavior packs and allows selection by pack ID', as
   assert.match(failed.stderr, /lodge\/loot_tables\/ranger_supplies.json\/pools\/0\/rolls/);
 
   await writeFile(firstTable, original);
-  await writeFile(config, both.replace('validation({ mode: \'strict\' })',
-    'apply(validation({ mode: \'strict\' }), { packs: [\'gameplay\'] })'));
+  const lodgeOutput = join(root, 'dist/lodge/loot_tables/ranger_supplies.json');
+  const previous = await readFile(lodgeOutput, 'utf8');
+
+  await writeFile(config, originalConfig);
   const selected = run(root, 'build');
 
   assert.equal(selected.status, 0, selected.stderr);
-  assert.match(await readFile(join(root, 'dist/lodge/loot_tables/ranger_supplies.json'), 'utf8'), /wrong/);
+  assert.equal(await readFile(lodgeOutput, 'utf8'), previous);
 });

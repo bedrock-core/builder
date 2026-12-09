@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { cp, readFile, readdir, rename, stat, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readFile, readdir, rename, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { resolveManifest, type JsonObject } from '@bedrock-core/builder/manifest';
@@ -82,6 +82,13 @@ test('resolves authored profile manifests, dependencies, and artwork before comp
   assert.doesNotMatch(bundled, /from ["'].*manifest\.json/);
   await assert.rejects(stat(join(output, 'manifest.test.json')), { code: 'ENOENT' });
 
+  await writeFile(join(gameplay, 'manifest.test.json'), JSON.stringify({ extends: './manifest.json', header: { description: 'Incomplete' } }));
+  const partial = run(root, 'build', '--profile', 'test');
+
+  assert.notEqual(partial.status, 0);
+  assert.match(partial.stderr, /manifest\.header/);
+  assert.equal(await readFile(join(output, 'manifest.json'), 'utf8'), exportedText);
+
   await writeFile(join(gameplay, 'manifest.test.json'), JSON.stringify({ extends: './manifest.test.json' }));
   const cycle = run(root, 'build', '--profile', 'test');
 
@@ -90,13 +97,48 @@ test('resolves authored profile manifests, dependencies, and artwork before comp
   assert.equal(await readFile(join(output, 'manifest.json'), 'utf8'), exportedText);
 });
 
+test('copies pack icons into each linked resource pack and supports a resource-only profile', async (t) => {
+  const root = await setup(t, 'manifest-profiles');
+  const gameplay = join(root, 'packs/gameplay');
+  const annex = join(root, 'packs/annex');
+  const config = join(root, 'config.mts');
+  const project = (await import(pathToFileURL(config).href)).default;
+  const icon = await readFile(join(gameplay, 'pack_icon.png'));
+  const uuid = 'd44601dc-a1c0-45f1-b7f0-21054efde9e1';
+
+  await mkdir(annex);
+  await writeFile(join(annex, 'manifest.json'), JSON.stringify({
+    format_version: 3,
+    namespace: 'annex',
+    header: { name: 'Annex', description: 'Additional assets', uuid, version: '1.0.0', min_engine_version: '1.26.50' },
+    modules: [{ type: 'resources', uuid: 'b3fd13bc-8ab3-4f4a-9c2c-1801e17ba838' }],
+  }));
+  await writeFile(join(annex, 'pack_icon.png'), icon);
+  const source = join(gameplay, 'manifest.json');
+  const manifest = JSON.parse(await readFile(source, 'utf8'));
+
+  manifest.dependencies.push({ uuid, version: '1.0.0' });
+  await writeFile(source, JSON.stringify(manifest));
+  const pack = { input: 'packs/annex', output: 'dist/annex' };
+
+  project.profiles.default.packs.annex = pack;
+  project.profiles.assets = { packs: { annex: { ...pack, output: 'dist/annex-only' } } };
+  await writeFile(config, 'export default ' + JSON.stringify(project));
+
+  await build({ config });
+  assert.deepEqual(await readFile(join(root, 'dist/resources/textures/test_feature/pack_icon.png')), icon);
+  assert.deepEqual(await readFile(join(root, 'dist/annex/textures/test_feature/pack_icon.png')), icon);
+  await build({ config, profile: 'assets' });
+  assert.deepEqual(await readFile(join(root, 'dist/annex-only/textures/annex/pack_icon.png')), icon);
+});
+
 test('evaluates TS and JS manifests before pack resolution and keeps manifest sources out of generation', async (t) => {
   const root = await setup(t, 'manifest-profiles');
   const config = join(root, 'generator.config.mts');
   const options = { config, profile: 'preview' };
   const project = (await import(pathToFileURL(join(root, 'config.mts')).href)).default;
 
-  project.plugins = [{ module: '@bedrock-core/builder-generator' }];
+  project.profiles.preview.plugins = [{ module: '@bedrock-core/builder-generator' }];
   await writeFile(config, 'export default ' + JSON.stringify(project));
   const inspected = await plan(options);
 
@@ -165,7 +207,9 @@ test('spreads imported manifest objects in TypeScript and JavaScript profiles', 
     await writeFile(join(pack, file), [
       source, 'export default { ...base, header: { ...base.header, description: "Spread preview" } };',
     ].join('\n'));
-    project.profiles.spread = { manifestPath: 'packs/gameplay/' + file };
+    const profile = project.profiles.default;
+
+    project.profiles.spread = { ...profile, packs: { ...profile.packs, gameplay: { ...profile.packs.gameplay, manifest: file } } };
     await writeFile(config, 'export default ' + JSON.stringify(project));
     await build({ config, profile: 'spread' });
     const output = JSON.parse(await readFile(join(root, 'dist/gameplay/manifest.json'), 'utf8'));
@@ -189,18 +233,25 @@ test('resolves a JSON profile through a default TS manifest and enforces a singl
   const config = join(root, 'release.config.mts');
   const options = { config };
   const project = (await import(pathToFileURL(join(root, 'config.mts')).href)).default;
-  const alternate = 'packs/gameplay/release.json';
+  const alternate = 'release.json';
+  const profile = project.profiles.default;
 
-  project.profiles.release = { manifestPath: alternate };
+  project.profiles.release = { ...profile, packs: { ...profile.packs, gameplay: { ...profile.packs.gameplay, manifest: alternate } } };
   await writeFile(config, 'export default ' + JSON.stringify(project));
-  await writeFile(join(root, alternate), JSON.stringify({ extends: './manifest.ts', header: { description: 'Release settings' } }));
+  await writeFile(join(gameplay, alternate), JSON.stringify({
+    extends: './manifest.ts', header: { ...JSON.parse(baseContent).header, description: 'Release settings' },
+    metadata: { license: 'MIT' },
+  }));
   const normal = await plan(options);
 
   assert.ok(normal.manifestInputs.includes(module));
   await build({ ...options, profile: 'release' });
   const output = join(root, 'dist/gameplay');
 
-  assert.equal(JSON.parse(await readFile(join(output, 'manifest.json'), 'utf8')).header.description, 'Release settings');
+  const published = JSON.parse(await readFile(join(output, 'manifest.json'), 'utf8'));
+
+  assert.equal(published.header.description, 'Release settings');
+  assert.deepEqual(published.metadata, { license: 'MIT' });
   await assert.rejects(stat(join(output, 'release.json')), { code: 'ENOENT' });
   await writeFile(base, baseContent);
   await assert.rejects(plan(options), /multiple base manifests/);

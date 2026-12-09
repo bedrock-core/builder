@@ -54,20 +54,25 @@ const hostInput = definePlugin({
 });
 
 export default defineConfig({
-  packs: { gameplay: 'packs/gameplay' },
-  outDir: 'output/packs',
-  plugins: [
-    input,
-    generator({
-      include: 'packs/*/data/*.ts',
-      exclude: 'packs/*/data/host.ts',
-      cache: true,
-      generatedImports: { '@fixture/input': 'input' },
-    }),
-    hostInput,
-  ],
-  scripts: {
-    generatedImports: { '@fixture/generated': 'generator:gameplay:data/value.json' },
+  profiles: {
+    default: {
+      packs: {
+        gameplay: {
+          input: 'packs/gameplay',
+          output: 'output/packs/gameplay',
+          scripts: { generatedImports: { '@fixture/generated': 'generator:gameplay:data/value.json' } },
+        },
+      },
+      plugins: [
+        input,
+        generator({
+          include: 'packs/*/data/*.ts',
+          exclude: 'packs/*/data/host.ts',
+          cache: true,
+          generatedImports: { '@fixture/input': 'input' },
+        }),
+        hostInput,
+      ],
+    },
   },
 });
-

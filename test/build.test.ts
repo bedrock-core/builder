@@ -27,14 +27,31 @@ test('discovers module configs and leaves pack metadata to the authored manifest
   assert.deepEqual(published.metadata, manifest.metadata);
 
   for (const [file, code] of [
-    ['alternate.ts', 'export default { packs: { gameplay: "packs/gameplay" } };'],
-    ['alternate.js', 'export default { packs: { gameplay: "packs/gameplay" } };'],
-    ['alternate.cjs', 'module.exports = { packs: { gameplay: "packs/gameplay" } };'],
+    ['alternate.ts', 'export default'],
+    ['alternate.js', 'export default'],
+    ['alternate.cjs', 'module.exports ='],
   ]) {
-    await writeFile(join(root, file), code);
+    await writeFile(join(root, file), code + ' { profiles: { default: { packs: { gameplay: { input: "packs/gameplay", output: "dist/gameplay" }, resources: { input: "packs/resources", output: "dist/resources" } } } } };');
     const planned = run(root, 'plan', '--config', file);
 
     assert.equal(planned.status, 0, planned.stderr);
+  }
+
+  const profile = { packs: { gameplay: { input: 'packs/gameplay', output: 'output/gameplay' } } };
+
+  for (const [config, diagnostic] of [
+    [{ packs: profile.packs, profiles: { default: profile } }, /inside each profile/],
+    [{ plugins: [], profiles: { default: profile } }, /inside each profile/],
+    [{ profiles: { default: { ...profile, scripts: { minify: true } } } }, /Set scripts on each pack/],
+    [{ profiles: { default: { packs: { gameplay: { ...profile.packs.gameplay, scripts: { tsconfig: '' } } } } } },
+      /Invalid script options for pack gameplay in profile default/],
+    [{ profiles: { default: { packs: { gameplay: { input: 'packs/gameplay' } } } } }, /requires input and output/],
+  ] as const) {
+    await writeFile(join(root, 'invalid.mts'), 'export default ' + JSON.stringify(config));
+    const invalid = run(root, 'plan', '--config', 'invalid.mts');
+
+    assert.notEqual(invalid.status, 0);
+    assert.match(invalid.stderr, diagnostic);
   }
 
   delete manifest.header.version;
@@ -111,20 +128,21 @@ test('builds a pack-scoped template and runtime hook with the same compiler', as
 test('builds from JavaScript and replaces only its own output snapshots', async (t) => {
   const root = await setup(t);
 
-  await writeFile(join(root, 'standalone.mjs'), 'export default { packs: { gameplay: \'packs/gameplay\' }, outDir: \'output\' };');
+  await writeFile(join(root, 'standalone.mjs'), 'export default { profiles: { default: { packs: { gameplay: { input: "packs/gameplay", output: "output/gameplay" } } } } };');
   await writeFile(join(root, 'packs/gameplay/scripts/main.ts'), 'export const value: number = 42;\n');
   const command = ['build', '--config', 'standalone.mjs'];
   const output = join(root, 'output');
 
-  await mkdir(output);
-  await writeFile(join(output, 'keep.txt'), 'existing work');
+  await mkdir(join(output, 'gameplay'), { recursive: true });
+  await writeFile(join(output, 'gameplay/keep.txt'), 'existing work');
+  await writeFile(join(output, 'keep.txt'), 'neighboring output');
   const refused = run(root, command[0], ...command.slice(1));
 
   assert.notEqual(refused.status, 0);
-  assert.match(refused.stderr, /no owner file/);
-  assert.equal(await readFile(join(output, 'keep.txt'), 'utf8'), 'existing work');
+  assert.match(refused.stderr, /without the matching pack UUID/);
+  assert.equal(await readFile(join(output, 'gameplay/keep.txt'), 'utf8'), 'existing work');
 
-  await rm(join(output, 'keep.txt'));
+  await rm(join(output, 'gameplay/keep.txt'));
   await writeFile(join(root, 'packs/gameplay/sample.txt'), 'old content');
   const first = run(root, command[0], ...command.slice(1));
 
@@ -136,6 +154,7 @@ test('builds from JavaScript and replaces only its own output snapshots', async 
   assert.equal(second.status, 0, second.stderr);
   await assert.rejects(stat(join(output, 'gameplay/sample.txt')), { code: 'ENOENT' });
   assert.match(await readFile(join(output, 'gameplay/scripts/main.js'), 'utf8'), /42/);
+  assert.equal(await readFile(join(output, 'keep.txt'), 'utf8'), 'neighboring output');
 });
 
 test('emits source maps for the selected profile', async (t) => {

@@ -6,4 +6,4 @@
 
 The [config](config.mts) enables UI and its built-in i18n dependency. The UI plugin links the screens into one resource-pack definition set and attaches runtime registration to the screen module used by the behavior script. The i18n plugin publishes the client language files and supplies the owning namespace during compilation. Builder writes both packs to `dist/` inside the fixture.
 
-UI integrations can enable `ui({ testMetadata: true })`. The resource-pack metadata sidecar contains final UI file hashes. Builder publishes generated navigation declaration files under `dist/.bedrock-core/generated/ui/`.
+UI integrations can enable `ui({ testMetadata: true })`. The resource-pack metadata sidecar contains final UI file hashes. Builder writes generated navigation declarations to `.bedrock-core/generated/ui/` in the fixture root.

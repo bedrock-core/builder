@@ -1,34 +1,17 @@
-import { realpath } from 'node:fs/promises';
-import { dirname, join, relative, resolve } from 'node:path';
+import { join, relative } from 'node:path';
 import { sourceKey } from './compiler.ts';
 import type { ResolvedConfig } from './config.ts';
 import type { ObserveFiles } from './cache.ts';
 import { manifestModule, selectManifestName } from './manifest/paths.ts';
 import { native } from './native.ts';
 import type { Pack, PackInventory } from './native.ts';
-import { resolveManifestSources, resolveProjectManifests } from './manifest/index.ts';
+import { resolveProjectManifests } from './manifest/index.ts';
+import { readManifestSources } from './manifest/sources.ts';
 
 export async function resolvePacks(config: ResolvedConfig, observe?: ObserveFiles) {
-  const serialized = native.discover(config.root, config.packs);
+  const serialized = native.discover(config.root, config.packs.map(({ id, input }) => ({ id, input })));
   const inventories = JSON.parse(serialized) as PackInventory[];
-  const byRoot = new Map(inventories.map(pack => [sourceKey(pack.root), pack]));
-  const selected = new Map<string, string>();
-
-  for (const entry of config.manifestPaths) {
-    const file = resolve(config.root, entry);
-    const parent = await realpath(dirname(file));
-    const pack = byRoot.get(sourceKey(parent));
-
-    if (!pack) {
-      throw new Error('Manifest source must be at a configured pack root: ' + entry);
-    }
-
-    if (selected.has(pack.id)) {
-      throw new Error('Two manifestPath entries select the same pack: ' + pack.id);
-    }
-
-    selected.set(pack.id, file);
-  }
+  const selected = new Map(config.packs.map(({ id, manifest }) => [id, manifest]));
 
   const inputs = new Set([config.path]);
 
@@ -36,13 +19,16 @@ export async function resolvePacks(config: ResolvedConfig, observe?: ObserveFile
     inputs.add(file);
   };
 
-  const sourcePaths = inventories.map((pack) => {
+  const sourcesToRead = inventories.map((pack) => {
     const base = selectManifestName(pack.files.map(file => file.path), pack.id, true);
 
-    return selected.get(pack.id) ?? join(pack.root, base ?? 'manifest.json');
+    return {
+      file: join(pack.root, selected.get(pack.id) ?? base ?? 'manifest.json'),
+      tsconfig: config.packScripts.get(pack.id)?.tsconfig,
+    };
   });
-  const authored = await resolveManifestSources(sourcePaths, { root: config.root, validate: false, tsconfig: config.scripts.tsconfig }, observe);
-  const manifestSources = new Set(sourcePaths.map(sourceKey));
+  const authored = await readManifestSources(sourcesToRead, { root: config.root }, observe);
+  const manifestSources = new Set(sourcesToRead.map(({ file }) => sourceKey(file)));
 
   for (const { inputs: dependencies, sources } of authored) {
     dependencies.forEach(track);

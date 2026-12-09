@@ -1,8 +1,9 @@
 import { join } from 'node:path';
-import { definePlugin } from '../../src/index.ts';
+import { definePlugin, isBehaviorPack } from '../../src/index.ts';
 
 export default definePlugin({
   name: 'module-fixture',
+  when: isBehaviorPack,
   setup(api) {
     api.module({
       include: 'scripts/*.ts',

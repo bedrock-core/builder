@@ -2,25 +2,22 @@ import { readFileSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { createRequire, registerHooks, stripTypeScriptTypes } from 'node:module';
 import { availableParallelism } from 'node:os';
-import { dirname, extname, isAbsolute, resolve } from 'node:path';
+import { dirname, extname, isAbsolute, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { digest } from './cache.ts';
 import type { ObserveFiles } from './cache.ts';
-import type { BuildPlugin, PluginApplication, Profile, ProjectConfig, ScriptOptions } from './index.ts';
-import type { NativePackLocation } from './native.ts';
+import type { BuildPlugin, Profile, ProjectConfig, ScriptOptions } from './index.ts';
 
 export interface ResolvedConfig {
   path: string;
   root: string;
   profile: string;
   concurrency: number;
-  output: string;
-  packs: NativePackLocation[];
-  scripts: ScriptOptions;
-  manifestPaths: readonly string[];
+  packs: { id: string; input: string; output: string; manifest?: string }[];
+  protectedInputs: readonly string[];
+  packScripts: ReadonlyMap<string, ScriptOptions>;
   pretty: Profile['pretty'];
-  artwork: Profile['artwork'];
-  plugins: NonNullable<ProjectConfig['plugins']>;
+  plugins: NonNullable<Profile['plugins']>;
 }
 
 const extensions = ['.mts', '.ts', '.mjs', '.js', '.cts', '.cjs'];
@@ -36,75 +33,105 @@ export async function resolveConfig(configPath?: string, selectedProfile?: strin
   track?.(path);
   const config: ProjectConfig = (await import(pathToFileURL(path).href)).default;
 
-  if (!config || typeof config !== 'object' || !config.packs || typeof config.packs !== 'object') {
-    throw new Error('Expected a configuration object with packs: ' + path);
+  if (!config || typeof config !== 'object' || !config.profiles || typeof config.profiles !== 'object' || Array.isArray(config.profiles)) {
+    throw new Error('Expected a configuration object with profiles: ' + path);
   }
 
-  const packs = Array.isArray(config.packs)
-    ? config.packs.map(pattern => ({ pattern }))
-    : Object.entries(config.packs).map(([id, pattern]) => ({ id, pattern }));
-
-  if (!packs.every(pack => typeof pack.pattern === 'string') || !packs.length) {
-    throw new Error('packs must contain paths or glob strings: ' + path);
-  }
-
-  if (config.plugins !== undefined && !Array.isArray(config.plugins)) {
-    throw new Error('plugins must be an array: ' + path);
+  if (Object.keys(config).some(key => key !== 'profiles' && key !== 'defaultProfile')) {
+    throw new Error('Configure packs with input and output and list plugins inside each profile: ' + path);
   }
 
   const profile = selectedProfile ?? config.defaultProfile ?? 'default';
-  const override: Profile | undefined = config.profiles && Object.hasOwn(config.profiles, profile)
-    ? config.profiles[profile]
-    : undefined;
 
-  if ((!override && profile !== 'default') || (config.defaultProfile !== undefined && typeof config.defaultProfile !== 'string')) {
+  if (typeof profile !== 'string' || !Object.hasOwn(config.profiles, profile)) {
     throw new Error('Unknown profile: ' + profile);
   }
 
-  if (override !== undefined && (!override || typeof override !== 'object' || Array.isArray(override))) {
+  const settings = config.profiles[profile];
+
+  if (!settings || typeof settings !== 'object' || Array.isArray(settings)) {
     throw new Error('Invalid profile: ' + profile);
   }
 
-  const concurrency = override?.concurrency ?? config.concurrency ?? Math.min(availableParallelism(), 4);
+  if ('deploy' in settings) {
+    throw new Error('Set output on each pack in profile ' + profile);
+  }
+
+  if ('manifestPath' in settings || 'artwork' in settings || 'outDir' in settings) {
+    throw new Error('Set manifest on each pack and configure additional output paths on their plugins in profile ' + profile);
+  }
+
+  if ('scripts' in settings) {
+    throw new Error('Set scripts on each pack in profile ' + profile);
+  }
+
+  if (!settings.packs || typeof settings.packs !== 'object' || Array.isArray(settings.packs) || !Object.keys(settings.packs).length) {
+    throw new Error('Profile ' + profile + ' must declare at least one named pack');
+  }
+
+  const root = dirname(path);
+  const packScripts = new Map<string, ScriptOptions>();
+  const packs = Object.entries(settings.packs).map(([id, pack]) => {
+    if (!pack || typeof pack !== 'object' || !validPath(pack.input) || !validPath(pack.output)) {
+      throw new Error('Pack ' + id + ' in profile ' + profile + ' requires input and output directories');
+    }
+
+    const manifest = validPath(pack.manifest) ? pack.manifest.replace(/^\.[/\\]/, '') : undefined;
+
+    if (pack.manifest !== undefined && (!manifest || manifest === '.' || manifest === '..' || /[\\/:]/.test(manifest))) {
+      throw new Error('Pack ' + id + ' in profile ' + profile + ' must select a manifest filename at its input root');
+    }
+
+    if (pack.scripts !== undefined) {
+      validateScriptOptions(pack.scripts, 'pack ' + id + ' in profile ' + profile);
+      packScripts.set(id, pack.scripts);
+    }
+
+    return { id, input: pack.input.replaceAll(sep, '/'), output: resolve(root, pack.output), manifest };
+  });
+  const protectedInputs = [...new Set(Object.values(config.profiles)
+    .flatMap(profile => Object.values(profile?.packs ?? {}))
+    .filter(pack => validPath(pack?.input))
+    .map(pack => resolve(root, pack.input)))];
+
+  if (settings.plugins !== undefined && !Array.isArray(settings.plugins)) {
+    throw new Error('plugins must be an array in profile ' + profile);
+  }
+
+  const concurrency = settings.concurrency ?? Math.min(availableParallelism(), 4);
 
   if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 0xffff_ffff) {
     throw new Error('concurrency must be a positive integer');
   }
 
-  const output = override?.outDir ?? config.outDir ?? 'dist';
+  return {
+    path, root, profile, concurrency, packs, protectedInputs, packScripts, plugins: settings.plugins ?? [], pretty: settings.pretty,
+  };
+}
 
-  if (typeof output !== 'string') {
-    throw new Error('outDir must be a project-relative directory: ' + path);
+function validateScriptOptions(scripts: ScriptOptions, location: string): void {
+  if (!scripts || typeof scripts !== 'object' || Array.isArray(scripts)) {
+    throw new Error('Invalid script options for ' + location);
   }
 
-  const scripts = { ...config.scripts, ...override?.scripts };
   const generatedImports = scripts.generatedImports;
 
   if (generatedImports !== undefined && (generatedImports === null || typeof generatedImports !== 'object'
     || Array.isArray(generatedImports) || Object.entries(generatedImports).some(([name, id]) => !name || typeof id !== 'string' || !id))) {
-    throw new Error('scripts.generatedImports must map import names to artifact IDs: ' + path);
+    throw new Error('scripts.generatedImports must map import names to artifact IDs for ' + location);
   }
 
   if ((scripts.minify !== undefined && typeof scripts.minify !== 'boolean')
     || (scripts.sourcemap !== undefined && typeof scripts.sourcemap !== 'boolean')
-    || (scripts.tsconfig !== undefined && typeof scripts.tsconfig !== 'string')
-    || (scripts.rolldown?.plugins !== undefined && !Array.isArray(scripts.rolldown.plugins))) {
-    throw new Error('Invalid script options: ' + path);
+    || (scripts.tsconfig !== undefined && !validPath(scripts.tsconfig))
+    || (scripts.rolldown !== undefined && (!scripts.rolldown || typeof scripts.rolldown !== 'object'
+      || Array.isArray(scripts.rolldown) || (scripts.rolldown.plugins !== undefined && !Array.isArray(scripts.rolldown.plugins))))) {
+    throw new Error('Invalid script options for ' + location);
   }
+}
 
-  const source = override?.manifestPath ?? config.manifestPath;
-  const manifestPaths = source === undefined ? [] : typeof source === 'string' ? [source] : source;
-
-  if (!Array.isArray(manifestPaths) || (source !== undefined && !manifestPaths.length)
-    || manifestPaths.some(file => typeof file !== 'string' || !file.trim() || isAbsolute(file))) {
-    throw new Error('manifestPath must name project-relative manifest files');
-  }
-
-  return {
-    path, root: dirname(path), profile, concurrency, output, packs, scripts, plugins: config.plugins ?? [],
-    manifestPaths, pretty: override?.pretty ?? config.pretty,
-    artwork: override?.artwork ?? config.artwork,
-  };
+function validPath(value: unknown): value is string {
+  return typeof value === 'string' && Boolean(value.trim()) && !value.includes('\0');
 }
 
 async function discoverConfig(): Promise<string> {
@@ -132,16 +159,16 @@ async function discoverConfig(): Promise<string> {
 }
 
 export async function loadPlugin(entry: ResolvedConfig['plugins'][number], config: ResolvedConfig,
-  track?: (file: string) => void): Promise<PluginApplication> {
+  track?: (file: string) => void): Promise<BuildPlugin> {
   if (!entry || typeof entry !== 'object') {
     throw new Error('Expected a Builder plugin or plugin module descriptor');
   }
 
-  if (('module' in entry || 'plugin' in entry) && 'when' in entry) {
-    throw new Error('Plugin eligibility is defined by the plugin. Use packs to select specific pack IDs.');
+  if ('plugin' in entry || 'packs' in entry || 'include' in entry || ('module' in entry && 'when' in entry)) {
+    throw new Error('List the plugin directly in the profile. Plugin eligibility is defined by the plugin.');
   }
 
-  let application: PluginApplication;
+  let plugin: BuildPlugin;
 
   if ('module' in entry) {
     if (typeof entry.module !== 'string' || entry.module.startsWith('node:')) {
@@ -155,22 +182,17 @@ export async function loadPlugin(entry: ResolvedConfig['plugins'][number], confi
 
     track?.(filename);
     const exported: BuildPlugin | ((options?: unknown) => BuildPlugin | Promise<BuildPlugin>) = (await import(pathToFileURL(filename).href)).default;
-    const plugin = typeof exported === 'function' ? await exported(entry.options) : exported;
 
-    application = { plugin, packs: entry.packs, include: entry.include };
+    plugin = typeof exported === 'function' ? await exported(entry.options) : exported;
   } else {
-    application = 'plugin' in entry ? entry : { plugin: entry };
+    plugin = entry;
   }
 
-  if (!application.plugin || !application.plugin.name || typeof application.plugin.setup !== 'function') {
+  if (!plugin || !plugin.name || typeof plugin.setup !== 'function') {
     throw new Error('Expected a Builder plugin with name and setup');
   }
 
-  if (application.packs !== undefined && (!Array.isArray(application.packs) || !application.packs.every(pack => typeof pack === 'string'))) {
-    throw new Error('Invalid pack scope for plugin ' + application.plugin.name);
-  }
-
-  return application;
+  return plugin;
 }
 
 export function trackConfigInputs(cache: boolean, observe?: ObserveFiles) {

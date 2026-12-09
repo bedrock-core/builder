@@ -4,4 +4,4 @@ Builder runs on Node.js. The plugin API lives in `@bedrock-core/builder`, and pl
 
 Builder owns one Rolldown service. Build-time modules target Node.js. Runtime entries target Minecraft. Builder hooks handle pack files, artifact ownership, finalization, and validation. Rolldown hooks handle module resolution, transforms, and bundling.
 
-Plugin authors define eligibility through `when(pack)` using resolved manifest metadata. Projects may narrow the selection by pack ID. An explicitly selected incompatible pack produces a warning and is skipped. Required plugins inherit the selection unless configured explicitly. Compiler hooks and requirements can opt into directly linked packs.
+Each profile declares its packs and its plugins. Plugin authors define eligibility through `when(pack)` using resolved manifest metadata. Builder evaluates that predicate against the packs in the selected profile. Required plugins inherit the selection unless configured explicitly. Compiler hooks and requirements can opt into directly linked packs in that profile.

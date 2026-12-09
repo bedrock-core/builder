@@ -124,9 +124,10 @@ test('loads the UI plugin alone in a resource-only project', async (t) => {
   await writeFile(join(root, 'ui.mts'), [
     'export default {',
     '  // A resource pack can build UI without a behavior pack.',
-    '  "packs": { "resources": "packs/resources" },',
-    '  "plugins": [{ "module": "@bedrock-core/ui-compiler" }],',
-    '  "scripts": { "tsconfig": "tsconfig.json" }',
+    '  profiles: { default: {',
+    '    packs: { resources: { input: "packs/resources", output: "dist/resources", scripts: { tsconfig: "tsconfig.json" } } },',
+    '    plugins: [{ module: "@bedrock-core/ui-compiler" }],',
+    '  } },',
     '}',
   ].join('\n'));
   const result = successful(run(root, 'build', '--config', 'ui.mts'));
@@ -145,8 +146,15 @@ test('loads i18n alone without compiling UI', async (t) => {
     'export const message = i18n.forPlayer({ getDynamicProperty: () => undefined, clientSystemInfo: { locale: \'es_ES\' } }).t($ => $.menu.greeting, { name: \'Alex\' });',
   ].join('\n'));
   await writeFile(join(root, 'i18n.mts'), 'export default ' + JSON.stringify({
-    packs: { gameplay: 'packs/gameplay', resources: 'packs/resources' },
-    plugins: [{ module: '@bedrock-core/i18n/builder' }],
+    profiles: {
+      default: {
+        packs: {
+          gameplay: { input: 'packs/gameplay', output: 'dist/gameplay' },
+          resources: { input: 'packs/resources', output: 'dist/resources' },
+        },
+        plugins: [{ module: '@bedrock-core/i18n/builder' }],
+      },
+    },
   }));
   const result = successful(run(root, 'build', '--config', 'i18n.mts'));
 
@@ -200,7 +208,7 @@ test('ports container host and screen metadata contracts under the RP layout', a
   assert.ok(block.components['minecraft:block_entity'].container.slot_count > 0);
   assert.equal(block.description.states['core:ui_layout'][1], 'none');
   assert.match(await read('gameplay/scripts/main.js'), /basic_ui:declared/);
-  assert.match(await read('.bedrock-core/generated/ui/resources.d.ts'), /"basic_ui:virtual": true/);
+  assert.match(await readFile(join(root, '.bedrock-core/generated/ui/resources.d.ts'), 'utf8'), /"basic_ui:virtual": true/);
   const metadata = JSON.parse(await read('resources/bedrock-core/test-metadata.json'));
 
   assert.ok(metadata.screens.some(({ file }: { file: string }) => file.endsWith('/declared.json')));
@@ -238,7 +246,7 @@ test('reuses unchanged screen layouts and invalidates a single edited input', as
   await rm(info);
   assert.deepEqual(Object.keys(status()), ['screen:resources:menu']);
   await assert.rejects(readFile(join(root, 'dist/resources/ui/core-ui/screens/basic_ui/info.json')), { code: 'ENOENT' });
-  assert.doesNotMatch(await readFile(join(root, 'dist/.bedrock-core/generated/ui/resources.d.ts'), 'utf8'), /basic_ui:info/);
+  assert.doesNotMatch(await readFile(join(root, '.bedrock-core/generated/ui/resources.d.ts'), 'utf8'), /basic_ui:info/);
 });
 
 test('retains the compiler?s proved callback and derived-value optimizations', async (t) => {
@@ -315,7 +323,7 @@ test('compiles a library UI against each consuming pack and measures all shipped
   const explicit = successful(run(root, 'build'));
 
   assert.equal(explicit.compilations.filter(({ id }: { id: string }) => id.startsWith('files:shop_ui:i18n:')).length, 1);
-  await assert.rejects(readFile(join(dist, '.bedrock-core/generated/i18n/shop_ui/i18n.d.ts')), { code: 'ENOENT' });
+  await assert.rejects(readFile(join(root, '.bedrock-core/generated/i18n/shop_ui/i18n.d.ts')), { code: 'ENOENT' });
 });
 
 test('warns at bare UI language keys and hand-written messages while accepting typed messages', async (t) => {
