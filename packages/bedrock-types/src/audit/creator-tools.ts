@@ -6,13 +6,12 @@ import { readSampleEntries } from '../inputs/metadata.ts';
 import { root } from '../releases.ts';
 import type { AuditedDocument } from './documents.ts';
 
-const structuralRules = new Set(['JSON', 'COMJSON', 'JSONF']);
-
 export async function compareCreatorTools(
   archive: string,
   output: string,
   files: readonly AuditedDocument[],
   projectRoot: string,
+  targetVersion: string,
 ): Promise<{ report: CreatorToolsResult; documents: { path: string; typeStatus: string; creatorRules: string[] }[] }> {
   const workspace = await mkdtemp(path.join(output, 'samples-'));
   const directories = new Set<string>();
@@ -33,11 +32,11 @@ export async function compareCreatorTools(
     const report = await validateWithCreatorTools([
       { id: 'behavior_pack', path: path.join(workspace, 'behavior_pack'), kind: 'behavior' },
       { id: 'resource_pack', path: path.join(workspace, 'resource_pack'), kind: 'resource' },
-    ], { mode: 'warn', projectRoot });
+    ], { projectRoot }, undefined, targetVersion);
     const rulesByFile = new Map<string, Set<string>>();
 
     for (const issue of report.diagnostics) {
-      if (!structuralRules.has(issue.rule) || issue.severity === 'recommendation' || !issue.file) {
+      if (issue.severity === 'recommendation' || !issue.file) {
         continue;
       }
 

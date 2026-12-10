@@ -1,4 +1,0 @@
-{
-  "id": "ranger:on_patrol",
-  "conditions": [{ "condition": "random_chance", "chance": 1 }]
-}

@@ -1,5 +1,6 @@
 import { Localizations } from './languages.ts';
 import { isDeepStrictEqual } from 'node:util';
+import { readFileSync } from 'node:fs';
 import { glob, readFile, stat } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { rolldown } from 'rolldown';
@@ -17,13 +18,15 @@ import { isManifestSource, jsonManifestNames } from './manifest/paths.ts';
 import { prepareJobs } from './jobs.ts';
 import type { FileJob, RegisteredRule } from './jobs.ts';
 import { validateManifest } from './manifest/index.ts';
-import type { JsonObject } from './manifest/index.ts';
 import { packRelative, resolvePacks } from './pack-manifests.ts';
 import { matchPacks, selectPlugins, withLinkedPacks } from './plugin-packs.ts';
 import { ModuleTransforms, moduleTarget } from './module-transforms.ts';
 import type { ModuleEmission, RegisteredModuleRule } from './module-transforms.ts';
 import { native } from './native.ts';
 import type { ArtifactClaim, GeneratedFile, Pack, PublicationTarget, SourceCopy } from './native.ts';
+
+const packageFile = new URL(import.meta.url.endsWith('.ts') ? '../package.json' : '../../package.json', import.meta.url);
+const { version: builderVersion } = JSON.parse(readFileSync(packageFile, 'utf8')) as { version: string };
 
 export interface BuildOptions {
   config?: string;
@@ -470,9 +473,15 @@ export async function build(options: BuildOptions = {}, host?: BuildHost) {
         }
       }
 
-      const manifest = JSON.parse(native.projectManifest(JSON.stringify(pack.manifest), true, true)) as JsonObject;
+      const manifest = validateManifest(pack.id, JSON.parse(native.projectManifest(manifestCode, true, true)));
+      const metadata = manifest.metadata ??= {};
+      const tools = metadata.generated_with ??= {};
+      const versions = tools.bedrock_core ??= [];
 
-      validateManifest(pack.id, manifest);
+      if (!versions.includes(builderVersion)) {
+        versions.push(builderVersion);
+      }
+
       outputs.push({
         artifact: {
           pack: pack.id, path: 'manifest.json', kind: 'text',

@@ -49,15 +49,18 @@ export interface ContentFileResult {
 }
 
 /** Bedrock types release and validation coverage for the checked files. */
-export interface ContentValidationResult {
+export interface DocumentValidationResult {
   /** Resolved native types package version, or an empty string when type checking is unavailable or skipped. */
   typesVersion: string;
   /** Reason the types for this target could not be loaded. */
   typesIssue?: string;
   /** Per-file checks and type coverage. */
   files: ContentFileResult[];
-  /** Mojang CLI checks when Creator Tools is enabled. */
-  creatorTools?: CreatorToolsResult;
+}
+
+export interface ContentValidationResult extends DocumentValidationResult {
+  /** Mojang CLI checks on the complete pack set. */
+  creatorTools: CreatorToolsResult;
 }
 
 /** How to handle document type checks. Invalid JSON syntax always fails. */
@@ -69,8 +72,6 @@ export interface ContentValidationOptions extends TypeSelection {
   packs: readonly ContentPack[];
   /** Document type validation mode, defaulting to warn. */
   mode?: ContentValidationMode;
-  /** Optional Creator Tools checks on the complete pack set. */
-  creatorTools?: CreatorToolsValidationOptions;
   /** Cooperative validation cancellation. */
   signal?: AbortSignal;
   /** Reuse hook keyed by file, declaration dependencies and validator revision. Call validate on a miss. */
@@ -292,7 +293,7 @@ async function checkBatch(
 }
 
 /** Check final pack JSON syntax and the native document types for its Bedrock target. */
-export async function validatePackContent(options: ContentValidationOptions): Promise<ContentValidationResult> {
+export async function validatePackDocuments(options: ContentValidationOptions): Promise<DocumentValidationResult> {
   const mode = options.mode ?? 'warn';
   const backend = mode === 'skip' ? undefined : await import('./types-release.ts');
 
@@ -359,24 +360,24 @@ export async function validatePackContent(options: ContentValidationOptions): Pr
     throw new ContentValidationError(diagnostics);
   }
 
-  const result: ContentValidationResult = { typesVersion: types?.version ?? '', files, ...(typesIssue ? { typesIssue } : {}) };
-
-  if (options.creatorTools) {
-    const creatorToolsOptions = { projectRoot: options.projectRoot, ...options.creatorTools };
-
-    result.creatorTools = await checkCreatorTools(options.packs, creatorToolsOptions, options.signal, options.targetVersion);
-  }
-
-  return result;
+  return { typesVersion: types?.version ?? '', files, ...(typesIssue ? { typesIssue } : {}) };
 }
 
-/** Report Creator Tools results and reject pack-set errors in strict mode. */
+/** Check staged JSON and run Creator Tools on the complete pack set. */
+export async function validatePackContent(options: ContentValidationOptions): Promise<ContentValidationResult> {
+  const documents = await validatePackDocuments(options);
+  const creatorTools = await checkCreatorTools(options.packs, { projectRoot: options.projectRoot }, options.signal, options.targetVersion);
+
+  return { ...documents, creatorTools };
+}
+
+/** Report Creator Tools results and reject pack-set errors. */
 export async function checkCreatorTools(packs: readonly ContentPack[], options: CreatorToolsValidationOptions,
   signal?: AbortSignal, targetVersion?: string): Promise<CreatorToolsResult> {
   const result = await validateWithCreatorTools(packs, options, signal, targetVersion);
   const errors = result.diagnostics.filter(issue => issue.severity === 'error');
 
-  if (options.mode === 'strict' && errors.length) {
+  if (errors.length) {
     throw new ContentValidationError(errors);
   }
 

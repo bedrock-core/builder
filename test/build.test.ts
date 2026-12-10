@@ -4,12 +4,20 @@ import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { run, setup } from './fixtures.ts';
 
+const { version: builderVersion } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')) as { version: string };
+
 test('discovers module configs and leaves pack metadata to the authored manifests', async (t) => {
   const root = await setup(t);
   const source = join(root, 'packs/gameplay/manifest.json');
   const manifest = JSON.parse(await readFile(source, 'utf8'));
   const pkg = { name: 'npm-name', version: '9.9.9', license: 'MIT', homepage: 'https://example.invalid' };
+  const resources = join(root, 'packs/resources/manifest.json');
+  const resourceManifest = JSON.parse(await readFile(resources, 'utf8'));
 
+  manifest.metadata.generated_with = { example_tool: ['1.0.0'], bedrock_core: ['0.0.1'] };
+  delete resourceManifest.metadata;
+  await writeFile(source, JSON.stringify(manifest));
+  await writeFile(resources, JSON.stringify(resourceManifest));
   await writeFile(join(root, 'package.json'), JSON.stringify(pkg));
   await writeFile(join(root, 'config.json'), JSON.stringify({ packs: { gameplay: 'packs/gameplay' } }));
 
@@ -24,7 +32,18 @@ test('discovers module configs and leaves pack metadata to the authored manifest
   const published = JSON.parse(await readFile(join(root, 'dist/gameplay/manifest.json'), 'utf8'));
 
   assert.deepEqual(published.header, manifest.header);
-  assert.deepEqual(published.metadata, manifest.metadata);
+  assert.deepEqual(published.metadata, {
+    ...manifest.metadata,
+    generated_with: { example_tool: ['1.0.0'], bedrock_core: ['0.0.1', builderVersion] },
+  });
+  assert.deepEqual(JSON.parse(await readFile(join(root, 'dist/resources/manifest.json'), 'utf8')).metadata,
+    { generated_with: { bedrock_core: [builderVersion] } });
+  assert.deepEqual(JSON.parse(await readFile(source, 'utf8')), manifest);
+
+  manifest.metadata.generated_with.bedrock_core.push(builderVersion);
+  await writeFile(source, JSON.stringify(manifest));
+  assert.equal(run(root, 'build').status, 0);
+  assert.deepEqual(JSON.parse(await readFile(join(root, 'dist/gameplay/manifest.json'), 'utf8')).metadata, manifest.metadata);
 
   for (const [file, code] of [
     ['alternate.ts', 'export default'],

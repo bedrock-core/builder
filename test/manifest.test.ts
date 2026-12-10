@@ -251,7 +251,9 @@ test('resolves a JSON profile through a default TS manifest and enforces a singl
   const published = JSON.parse(await readFile(join(output, 'manifest.json'), 'utf8'));
 
   assert.equal(published.header.description, 'Release settings');
-  assert.deepEqual(published.metadata, { license: 'MIT' });
+  const { version } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')) as { version: string };
+
+  assert.deepEqual(published.metadata, { license: 'MIT', generated_with: { bedrock_core: [version] } });
   await assert.rejects(stat(join(output, 'release.json')), { code: 'ENOENT' });
   await writeFile(base, baseContent);
   await assert.rejects(plan(options), /multiple base manifests/);

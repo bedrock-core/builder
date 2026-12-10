@@ -39,9 +39,7 @@ export async function selectPlugins(config: ResolvedConfig, packs: readonly Pack
   const pending = explicit.filter(application => application.owners.length > 0);
 
   for (const { plugin, owners } of pending) {
-    for (const dependency of plugin.requires ?? []) {
-      const requirement = dependency === 'i18n' ? { name: 'i18n', module: '@bedrock-core/i18n/builder' } : dependency;
-
+    for (const requirement of plugin.requires ?? []) {
       if (explicitNames.has(requirement.name)) {
         continue;
       }
@@ -56,7 +54,7 @@ export async function selectPlugins(config: ResolvedConfig, packs: readonly Pack
       let entry = implicit.get(requirement.name);
 
       if (!entry) {
-        const required = await loadPlugin({ module: requirement.module }, config, track);
+        const required = await loadPlugin({ module: requirement.module }, config, track, requirement.resolveFrom);
 
         if (required.name !== requirement.name) {
           throw new Error(requirement.module + ' must provide the ' + requirement.name + ' plugin');

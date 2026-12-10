@@ -1,102 +1,10 @@
 import assert from 'node:assert/strict';
-import { cp, mkdir, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
+import { validatePackContent } from '../packages/validation/src/content.ts';
 import { run, setup } from './fixtures.ts';
-
-test('builds localized guide navigation and keeps its sources private', async (t) => {
-  const root = await setup(t, 'guides');
-  const planned = run(root, 'plan');
-
-  assert.equal(planned.status, 0, planned.stderr);
-  const packs = JSON.parse(planned.stdout).packs as { id: string; fileRules: { plugin: string }[] }[];
-
-  assert.deepEqual(packs.map(pack => [pack.id, pack.fileRules.map(rule => rule.plugin)]), [
-    ['gameplay', ['guides']],
-    ['resources', ['ui', 'i18n']],
-  ]);
-  const build = () => run(root, 'build');
-  const read = (file: string) => readFile(join(root, 'dist', file), 'utf8');
-  const rp = join(root, 'packs/RP/manifest.json');
-  const manifest = JSON.parse(await readFile(rp, 'utf8'));
-
-  manifest.namespace = 'trail_ui';
-  await writeFile(rp, JSON.stringify(manifest));
-  const first = build();
-
-  assert.equal(first.status, 0, first.stderr);
-  const screens = JSON.parse(await read('resources/ui/_ui_defs.json')).ui_defs as string[];
-
-  assert.ok(screens.includes('ui/core-ui/screens/trail_ui/guide_home.json'));
-  assert.ok(screens.includes('ui/core-ui/screens/trail_ui/guide_trail_first_steps.json'));
-  const home = await read('resources/ui/core-ui/screens/trail_ui/guide_home.json');
-
-  assert.match(home, /trail_ui\.core\.guides\.adm\.tip/);
-  assert.match(home, /trail\.guides\.trail\.first_steps\.b1/);
-  assert.match(await read('resources/texts/es_ES.lang'), /Primeros pasos/);
-  assert.match(await read('resources/texts/en_US.lang'), /trail_ui\.core\.guides\.adm\.tip=.*Tip/);
-  assert.match(await read('gameplay/scripts/main.js'), /trail_ui:guide_home/);
-  assert.match(await readFile(join(root, '.bedrock-core/generated/guides/gameplay.d.ts'), 'utf8'), /@bedrock-core\/generated\/guides\/gameplay/);
-  assert.ok(!(await readdir(join(root, 'dist/gameplay'))).includes('guides'));
-  const warm = build();
-
-  assert.equal(warm.status, 0, warm.stderr);
-  assert.ok(JSON.parse(warm.stdout).compilations.some((job: { id: string; status: string }) =>
-    job.id.startsWith('guide:') && job.status === 'cached'));
-});
-
-test('builds Guides content independently and rolls back a failed locale or link', async (t) => {
-  const root = await setup(t, 'guides');
-  const config = join(root, 'config.mts');
-  const project = (await import(pathToFileURL(config).href)).default;
-
-  project.profiles.default.plugins[0].options = { compileScreens: false, strictLocales: true, manifestPath: 'data/guide.json' };
-  await writeFile(config, 'export default ' + JSON.stringify(project));
-  await writeFile(join(root, 'packs/BP/scripts/main.ts'), 'export { default } from \'@bedrock-core/generated/guides/gameplay\';');
-  const ready = run(root, 'build');
-
-  assert.equal(ready.status, 0, ready.stderr);
-  const saved = await readFile(join(root, 'dist/gameplay/data/guide.json'), 'utf8');
-  const guide = JSON.parse(saved);
-
-  assert.equal(guide.home, 'trail/first-steps');
-  assert.deepEqual(guide.locales, ['en_US', 'es_ES']);
-  assert.equal(guide.screens, undefined);
-  const addedPage = join(root, 'packs/BP/guides/en_US/trail/secret.md');
-
-  await writeFile(addedPage, '---\ntitle: Secret trail\naccess: op\n---\n# Secret trail\n');
-  await writeFile(join(root, 'packs/BP/guides/es_ES/trail/secret.md'), '---\ntitle: Ruta secreta\naccess: op\n---\n# Ruta secreta\n');
-  const expanded = run(root, 'build');
-
-  assert.equal(expanded.status, 0, expanded.stderr);
-  const updated = JSON.parse(await readFile(join(root, 'dist/gameplay/data/guide.json'), 'utf8'));
-
-  assert.equal(updated.pages['trail/secret'].a, 'op');
-  assert.ok(JSON.parse(expanded.stdout).compilations.some((job: { id: string; status: string }) =>
-    job.id === 'guide:gameplay:en_US/trail/first-steps' && job.status === 'cached'));
-  await rm(addedPage);
-  await rm(join(root, 'packs/BP/guides/es_ES/trail/secret.md'));
-  assert.equal(run(root, 'build').status, 0);
-  const category = join(root, 'packs/BP/guides/es_ES/trail');
-  const spanish = join(category, 'first-steps.mdx');
-  const translation = await readFile(spanish, 'utf8');
-
-  await rm(spanish);
-  const failure = run(root, 'build');
-
-  assert.notEqual(failure.status, 0);
-  assert.match(failure.stderr, /untranslated keys/);
-  await writeFile(spanish, translation);
-  const english = join(root, 'packs/BP/guides/en_US/trail/first-steps.mdx');
-
-  await writeFile(english, await readFile(english, 'utf8') + '\n[Missing page](./missing-page)\n');
-  const broken = run(root, 'build');
-
-  assert.notEqual(broken.status, 0);
-  assert.match(broken.stderr, /missing-page/);
-  assert.equal(await readFile(join(root, 'dist/gameplay/data/guide.json'), 'utf8'), saved);
-});
 
 test('loads the installed validation plugin from TypeScript in a config import', async (t) => {
   const root = await setup(t, 'validation');
@@ -149,15 +57,14 @@ test('validates generated and authored content before publication and honors war
   }
 });
 
-test('passes staged output to the optional Creator Tools CLI and retains the previous pack on error', async (t) => {
+test('requires Creator Tools on staged output in every type mode and retains the previous pack on error', async (t) => {
   const root = await setup(t, 'validation');
   const first = run(root, 'build');
 
   assert.equal(first.status, 0, first.stderr);
   const output = join(root, 'dist/gameplay/loot_tables/ranger_supplies.json');
   const saved = await readFile(output, 'utf8');
-  const toolRoot = join(root, 'tools');
-  const cli = join(toolRoot, 'node_modules/@minecraft/creator-tools');
+  const cli = join(root, 'node_modules/@minecraft/creator-tools');
 
   await mkdir(cli, { recursive: true });
   await writeFile(join(cli, 'package.json'), JSON.stringify({ name: '@minecraft/creator-tools', type: 'module', bin: { mct: './mct.js' } }));
@@ -176,11 +83,25 @@ test('passes staged output to the optional Creator Tools CLI and retains the pre
   const config = join(root, 'config.mts');
   const source = await readFile(config, 'utf8');
 
-  await writeFile(config, source.replace('mode: \'strict\'', 'mode: \'strict\', creatorTools: { mode: \'strict\', projectRoot: ' + JSON.stringify(toolRoot) + ' }'));
-  const rejected = run(root, 'build');
+  for (const mode of [undefined, 'warn', 'strict', 'skip']) {
+    await writeFile(config, source.replace('{ mode: \'strict\' }', mode ? JSON.stringify({ mode }) : ''));
+    const rejected = run(root, 'build');
 
-  assert.notEqual(rejected.status, 0);
-  assert.match(rejected.stderr, /gameplay\/loot_tables\/ranger_supplies.json.*\[CHECK\] Rejected staged loot table/);
+    assert.notEqual(rejected.status, 0);
+    assert.match(rejected.stderr, /gameplay\/loot_tables\/ranger_supplies.json.*\[CHECK\] Rejected staged loot table/);
+    assert.equal(await readFile(output, 'utf8'), saved);
+  }
+
+  await assert.rejects(validatePackContent({
+    packs: [{ id: 'gameplay', kind: 'behavior', path: join(root, 'dist/gameplay') }],
+    projectRoot: root, mode: 'skip',
+  }), /\[CHECK\] Rejected staged loot table/);
+
+  await writeFile(join(cli, 'mct.js'), 'process.exitCode = 2;');
+  const unavailable = run(root, 'build');
+
+  assert.notEqual(unavailable.status, 0);
+  assert.match(unavailable.stderr, /Creator Tools validation could not complete/);
   assert.equal(await readFile(output, 'utf8'), saved);
 });
 

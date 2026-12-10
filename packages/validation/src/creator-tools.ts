@@ -7,7 +7,6 @@ import { promisify } from 'node:util';
 import type { ContentDiagnostic, ContentPack } from './content.ts';
 
 export interface CreatorToolsValidationOptions {
-  mode: 'warn' | 'strict';
   /** Project directory from which to resolve @minecraft/creator-tools. */
   projectRoot?: string;
 }
@@ -45,7 +44,7 @@ function creatorTools(project: string): string {
       throw error;
     }
 
-    throw new Error('Install @minecraft/creator-tools in the project to enable its validation.', { cause: error });
+    return createRequire(import.meta.url).resolve(packageName + '/package.json');
   }
 }
 
@@ -166,7 +165,11 @@ export async function validateWithCreatorTools(
     const args = [executable, 'validate', 'main', '-i', project, '-o', path.join(workspace, 'reports'), '--single', '--offline', '--json', '--force'];
     const childOptions = {
       cwd: workspace,
-      env: { ...process.env, MCTOOLS_DATA_DIR: path.join(workspace, 'data') },
+      env: {
+        ...process.env,
+        MCTOOLS_DATA_DIR: path.join(workspace, 'data'),
+        MCT_TEST_PINNED_MC_VERSION: process.env.MCT_TEST_PINNED_MC_VERSION ?? targetVersion?.split('-')[0],
+      },
       maxBuffer: size,
       signal,
       timeout,

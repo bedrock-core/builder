@@ -2,9 +2,9 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { BuildPlugin, PackInfo } from '@bedrock-core/builder';
-import { checkCreatorTools, validatePackContent, type ContentValidationOptions } from './content.ts';
+import { checkCreatorTools, validatePackDocuments, type ContentValidationOptions } from './content.ts';
 
-export type ValidationOptions = Pick<ContentValidationOptions, 'mode' | 'typesRoot' | 'creatorTools'>;
+export type ValidationOptions = Pick<ContentValidationOptions, 'mode' | 'typesRoot'>;
 
 function targetVersion(pack: PackInfo): string | undefined {
   const header = pack.manifest.header;
@@ -21,12 +21,11 @@ export function validation(options: ValidationOptions = {}): BuildPlugin {
     setup(api) {
       const signatures = new Map<string, Promise<string>>();
       const signatureByInputs = new WeakMap<readonly string[], Promise<string>>();
-      const { creatorTools, ...checkOptions } = options;
       const projectRoot = api.root;
 
       api.validate(async (context) => {
-        const result = await validatePackContent({
-          ...checkOptions, projectRoot, targetVersion: targetVersion(context.pack),
+        const result = await validatePackDocuments({
+          ...options, projectRoot, targetVersion: targetVersion(context.pack),
           packs: [{ id: context.pack.id, kind: context.pack.kind, path: context.directory }],
           async reuse(file, dependencies, revision, check) {
             let types = '';
@@ -67,18 +66,16 @@ export function validation(options: ValidationOptions = {}): BuildPlugin {
         }
       });
 
-      if (creatorTools) {
-        api.validatePackSet(async (context) => {
-          const packs = context.packs.map(pack => ({
-            id: pack.id, kind: pack.kind, path: join(context.directory, pack.id), targetVersion: targetVersion(pack),
-          }));
-          const result = await checkCreatorTools(packs, { projectRoot, ...creatorTools });
+      api.validatePackSet(async (context) => {
+        const packs = context.packs.map(pack => ({
+          id: pack.id, kind: pack.kind, path: join(context.directory, pack.id), targetVersion: targetVersion(pack),
+        }));
+        const result = await checkCreatorTools(packs, { projectRoot });
 
-          for (const issue of result.diagnostics) {
-            console.warn(issue.pack + '/' + issue.file + ': ' + issue.message);
-          }
-        });
-      }
+        for (const issue of result.diagnostics) {
+          console.warn(issue.pack + '/' + issue.file + ': ' + issue.message);
+        }
+      });
     },
   };
 }

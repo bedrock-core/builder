@@ -9,7 +9,10 @@ const interfaceDeclaration = {
 };
 
 export default defineConfig([
-  { ignores: ['**/node_modules/**', '**/dist/**', '**/.bedrock-core/**', '**/.bds/**', 'coverage/**', 'packages/cli/templates/**'] },
+  { ignores: [
+    '**/node_modules/**', '**/dist/**', '**/.bedrock-core/**', '**/.bds/**', 'coverage/**', 'packages/cli/templates/**',
+    'packages/bedrock-types/fixtures/generated/**',
+  ] },
   {
     files: ['**/*.{js,mjs,ts}'],
     extends: [js.configs.recommended],

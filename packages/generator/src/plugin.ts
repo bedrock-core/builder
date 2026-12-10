@@ -11,7 +11,7 @@ export interface GeneratorSettings {
   cache?: boolean;
 }
 
-const reserved = /^(?:scripts|guides|i18n)\//;
+const reserved = /^(?:scripts|guides)\//;
 const resourceSource = /^(?:ui|texts)\/.*(?<!\.json)\.tsx?$/;
 
 function hasDefaultExport(parseSync: PluginApi['javascript']['parseSync'], file: string, text: string): boolean {

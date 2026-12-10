@@ -42,10 +42,6 @@ on:
       samples_tag:
         description: Discover a specific Mojang Samples tag for Asset Maps.
         type: string
-      creator_tools:
-        description: Compare the Types audit with Mojang Creator Tools
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -107,16 +103,24 @@ jobs:
         if: steps.scope.outputs.selected == 'true' && matrix.package == 'bedrock-types'
         env:
           TYPES_VERSION: ${{ inputs.types_version }}
-          CREATOR_TOOLS: ${{ inputs.creator_tools }}
         run: |
           args=()
           if [[ -n "$TYPES_VERSION" ]]; then args+=("$TYPES_VERSION"); fi
-          if [[ "$CREATOR_TOOLS" == 'true' ]]; then
-            validator=$(node -p "require('./fixtures/acceptance/package.json').devDependencies['@minecraft/creator-tools']")
-            npm install --prefix "$RUNNER_TEMP/creator-tools" --ignore-scripts --omit=optional "@minecraft/creator-tools@$validator"
-            args+=(--creator-tools "$RUNNER_TEMP/creator-tools")
-          fi
           node packages/bedrock-types/src/audit.ts "${args[@]}" --check
+      - name: Check generated Bedrock Types fixtures
+        if: ${{ !cancelled() && steps.scope.outputs.selected == 'true' && matrix.package == 'bedrock-types' }}
+        env:
+          TYPES_VERSION: ${{ inputs.types_version }}
+        run: |
+          if [[ -n "$TYPES_VERSION" ]]; then
+            versions=("$TYPES_VERSION")
+          else
+            mapfile -t versions < <(node -p 'Object.keys(require("./packages/bedrock-types/releases.json")).join("\n")')
+          fi
+          for version in "${versions[@]}"; do
+            node packages/bedrock-types/fixtures/run.ts --version "$version" \
+              --report "packages/bedrock-types/.bedrock-core/releases/$version/fixtures.json"
+          done
       - name: Audit Asset Maps
         if: steps.scope.outputs.selected == 'true' && matrix.package == 'asset-maps'
         env:
@@ -146,6 +150,7 @@ jobs:
           path: |
             builder/packages/${{ matrix.package }}/.bedrock-core/releases/*/vanilla.json
             builder/packages/${{ matrix.package }}/.bedrock-core/releases/*/creator-tools.json
+            builder/packages/${{ matrix.package }}/.bedrock-core/releases/*/fixtures.json
             builder/packages/${{ matrix.package }}/.bedrock-core/releases/*/audit.json
             builder/packages/${{ matrix.package }}/.bedrock-core/releases/*/build.json
             builder/packages/${{ matrix.package }}/.bedrock-core/asset-maps-refresh.json
@@ -342,7 +347,7 @@ jobs:
         id: inputs
         env:
           COMMON: ${{ hashFiles('package.json', 'yarn.lock', '.yarnrc.yml', '.github/workflows/update-minecraft-packages.yml', '.github/actions/minecraft-package-setup/**', 'scripts/minecraft-update.ts') }}
-          TYPES: ${{ hashFiles('packages/bedrock-types/src/**', 'packages/bedrock-types/types/**', 'packages/bedrock-types/confirmed-issues.json', 'packages/bedrock-types/package.json', 'packages/bedrock-types/README.md', 'packages/bedrock-types/LICENSE', 'packages/validation/src/creator-tools.ts', 'fixtures/acceptance/package.json') }}
+          TYPES: ${{ hashFiles('packages/bedrock-types/src/**', 'packages/bedrock-types/fixtures/*.ts', 'packages/bedrock-types/fixtures/*.mcstructure', 'packages/bedrock-types/types/**', 'packages/bedrock-types/confirmed-issues.json', 'packages/bedrock-types/package.json', 'packages/bedrock-types/README.md', 'packages/bedrock-types/LICENSE', 'packages/validation/src/creator-tools.ts', 'packages/validation/src/document-types.ts', 'fixtures/acceptance/package.json') }}
           ASSETS: ${{ hashFiles('packages/asset-maps/src/**', 'packages/asset-maps/definitions/**', 'packages/asset-maps/data/*.json', 'packages/asset-maps/data/*.txt', format('packages/asset-maps/data/releases/{0}/**', matrix.version), 'packages/asset-maps/package.json', 'packages/asset-maps/README.md', 'packages/asset-maps/LICENSE', 'packages/bedrock-types/src/files.ts', 'packages/bedrock-types/src/inputs/tar.ts', 'packages/bundler/src/vanilla/**', 'packages/bundler/src/vanilla.ts') }}
         run: |
           fingerprint="$TYPES"
@@ -361,21 +366,25 @@ jobs:
         with:
           package: ${{ matrix.compiler && matrix.package == 'bedrock-types' && 'both' || matrix.package }}
           directory: .
+      - uses: actions/cache@v6
+        if: steps.verified.outputs.cache-hit != 'true' && matrix.gameVersion && env.ACT != 'true'
+        with:
+          path: .bds/cache
+          key: bds-${{ runner.os }}-${{ matrix.gameChannel }}-${{ matrix.gameVersion }}
+      - name: Install BDS Runner for the document fixtures
+        if: steps.verified.outputs.cache-hit != 'true' && matrix.gameVersion
+        run: npm install --prefix "$RUNNER_TEMP/bds-runner" --ignore-scripts --no-audit @bedrock-core/bds-runner@0.3.0
       - name: Generate and verify the pinned archive
         id: verify
         if: steps.verified.outputs.cache-hit != 'true'
         env:
-          CREATOR_TOOLS: ${{ matrix.creatorTools }}
+          BUILDER_BDS_RUNNER: ${{ runner.temp }}/bds-runner/node_modules/@bedrock-core/bds-runner/bin/bc-bds.mjs
+          BUILDER_BDS_CACHE: ${{ github.workspace }}/.bds/cache
         run: |
           args=()
           target=asset-maps
           if [[ "$PACKAGE" == 'bedrock-types' ]]; then
             target=types
-            if [[ "$CREATOR_TOOLS" == 'true' ]]; then
-              validator=$(node -p "require('./fixtures/acceptance/package.json').devDependencies['@minecraft/creator-tools']")
-              npm install --prefix "$RUNNER_TEMP/creator-tools" --ignore-scripts --no-audit "@minecraft/creator-tools@$validator"
-              args+=(--creator-tools "$RUNNER_TEMP/creator-tools")
-            fi
           else
             mkdir -p "$RUNNER_TEMP/baseline"
             git archive "$BASE_SHA" packages/asset-maps/{data,definitions,releases.json} | tar -x -C "$RUNNER_TEMP/baseline"
@@ -421,6 +430,7 @@ jobs:
             packages/${{ matrix.package }}/.bedrock-core/releases/${{ matrix.version }}/dist
             packages/${{ matrix.package }}/.bedrock-core/releases/${{ matrix.version }}/*.json
             packages/${{ matrix.package }}/.bedrock-core/releases/${{ matrix.version }}/dist.patch
+            packages/bedrock-types/fixtures/generated/*/native/runner.log
           if-no-files-found: ignore
 
   assemble:

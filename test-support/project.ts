@@ -1,0 +1,46 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { cp, mkdir, mkdtemp, rm, symlink } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { basename, dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export const cli = fileURLToPath(new URL('../src/cli.ts', import.meta.url));
+
+export async function setupProject(t: { after(cleanup: () => Promise<void>): void }, fixture: string,
+  dependencies: Readonly<Record<string, string>>, copyPackages: readonly string[] = []) {
+  const root = await mkdtemp(join(tmpdir(), 'bedrock-core-plugin-test-'));
+
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await cp(fixture, root, {
+    recursive: true,
+    filter: path => !['dist', 'node_modules', '.bedrock-core', '.bedrock-core-builder-cache'].includes(basename(path)),
+  });
+
+  for (const [name, path] of Object.entries(dependencies)) {
+    const destination = join(root, 'node_modules', name);
+    let source = resolve(path);
+
+    if (copyPackages.includes(name)) {
+      // Resolve the candidate's dependencies from this test installation, including nested requirements.
+      const candidate = join(root, '.fixture-packages', name);
+
+      await cp(join(source, 'src'), join(candidate, 'src'), { recursive: true });
+      await cp(join(source, 'package.json'), join(candidate, 'package.json'));
+      source = candidate;
+    }
+
+    await mkdir(dirname(destination), { recursive: true });
+    await symlink(source, destination, process.platform === 'win32' ? 'junction' : 'dir');
+  }
+
+  return root;
+}
+
+export function run(root: string, command: string, ...args: string[]) {
+  const result = spawnSync(process.execPath, [cli, command, ...args], { cwd: root, encoding: 'utf8' });
+
+  assert.ifError(result.error);
+
+  return result;
+}

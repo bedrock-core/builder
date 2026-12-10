@@ -159,7 +159,7 @@ async function discoverConfig(): Promise<string> {
 }
 
 export async function loadPlugin(entry: ResolvedConfig['plugins'][number], config: ResolvedConfig,
-  track?: (file: string) => void): Promise<BuildPlugin> {
+  track?: (file: string) => void, resolveFrom?: string): Promise<BuildPlugin> {
   if (!entry || typeof entry !== 'object') {
     throw new Error('Expected a Builder plugin or plugin module descriptor');
   }
@@ -176,9 +176,10 @@ export async function loadPlugin(entry: ResolvedConfig['plugins'][number], confi
     }
 
     const { module } = entry;
+    const base = resolveFrom === undefined ? config.path : fileURLToPath(resolveFrom);
     const filename = module.startsWith('.') || isAbsolute(module)
-      ? resolve(config.root, module)
-      : createRequire(config.path).resolve(module);
+      ? resolve(dirname(base), module)
+      : createRequire(base).resolve(module);
 
     track?.(filename);
     const exported: BuildPlugin | ((options?: unknown) => BuildPlugin | Promise<BuildPlugin>) = (await import(pathToFileURL(filename).href)).default;

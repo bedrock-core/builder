@@ -13,9 +13,11 @@ import { prepareAssetRefresh } from '../packages/asset-maps/src/pipeline.ts';
 import { assetVersion, compareVersions, readAssetRelease, readReleases as readMapReleases, releaseChannel, releaseOutput } from '../packages/asset-maps/src/releases.ts';
 import { WaitingForArchive, newProblems, update } from '../packages/asset-maps/src/update.ts';
 import { auditRelease } from '../packages/bedrock-types/src/audit.ts';
+import { runFixtures } from '../packages/bedrock-types/fixtures/run.ts';
+import type { NativeOptions } from '../packages/bedrock-types/fixtures/native.ts';
 import { diffReleases } from '../packages/bedrock-types/src/diff.ts';
 import { readReleases as readTypeReleases, reportsRoot } from '../packages/bedrock-types/src/releases.ts';
-import { captureNativeStates, type MinecraftTarget } from './minecraft-state-capture.ts';
+import { captureNativeStates, packModuleVersion, type MinecraftTarget } from './minecraft-state-capture.ts';
 
 type Game = Pick<MinecraftTarget, 'gameVersion' | 'gameChannel'>;
 type Target = MinecraftTarget | { id: 'locked'; apiChannel: 'locked' };
@@ -174,6 +176,8 @@ async function main(): Promise<void> {
   const changedTypes = changed(types, baselineTypes), changedMaps = changed(maps, baselineMaps);
   const selectedTypes = new Set<string>(changedTypes);
   const selectedMaps = new Set<string>(changedMaps);
+  const nativeTarget = (pin: Pin) => targets.find((target): target is MinecraftTarget =>
+    target.apiChannel !== 'locked' && matches(target, pin));
 
   for (const target of targets) {
     const select = (pins: Record<string, Pin>): string | undefined =>
@@ -221,13 +225,17 @@ async function main(): Promise<void> {
         const baselineTree = pkg === 'asset-maps' && baseline
           ? execFileSync('git', ['rev-parse', `${base}:packages/asset-maps`], { encoding: 'utf8' }).trim()
           : undefined;
-        const inputs = [pins[version], updated, baseline, baseline && (pkg === 'asset-maps' ? baselinePins[baseline] : types[baseline]), baselineTree];
+        const native = pkg === 'bedrock-types' ? nativeTarget(pins[version]) : undefined;
+        const inputs = [
+          pins[version], updated, baseline,
+          baseline && (pkg === 'asset-maps' ? baselinePins[baseline] : types[baseline]), baselineTree,
+          ...(native ? [native] : []),
+        ];
         const pin = createHash('sha256').update(JSON.stringify(inputs)).digest('hex');
 
         include.push({
-          package: pkg, version, pin,
+          package: pkg, version, pin, gameVersion: native?.gameVersion, gameChannel: native?.gameChannel,
           compiler: pkg === compilerPackage && version === selected.values().next().value,
-          creatorTools: pkg === 'bedrock-types' && updated,
         });
 
         if (updated && !targets.some(target => matches(target, pins[version]))) {
@@ -259,7 +267,30 @@ async function main(): Promise<void> {
   if (values.target === 'types') {
     await safe('Bedrock Types ' + version, async () => {
       const updated = changedTypes.includes(version);
-      const audit = await auditRelease(version, updated ? values['creator-tools'] : undefined);
+      const audit = await auditRelease(version, values['creator-tools']);
+      const target = nativeTarget(types[version]);
+      const runner = process.env.BUILDER_BDS_RUNNER;
+      let native: NativeOptions | undefined;
+
+      if (target) {
+        assert(runner, 'Set BUILDER_BDS_RUNNER to check the matching Bedrock Dedicated Server build');
+        native = {
+          runner,
+          version: target.gameVersion,
+          channel: target.gameChannel,
+          serverApi: packModuleVersion(target.packages['@minecraft/server']),
+          gameTestApi: packModuleVersion(target.packages['@minecraft/server-gametest']),
+          cache: process.env.BUILDER_BDS_CACHE,
+        };
+      }
+
+      await runFixtures({
+        version,
+        distribution: audit.outputPath,
+        creatorToolsRoot: values['creator-tools'],
+        reportFile: path.join(reportsRoot, version, 'fixtures.json'),
+        native,
+      });
       const baseline = updated && previous(baselineTypes, version);
 
       if (audit.counts.newIssues || audit.counts.resolved) {

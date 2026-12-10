@@ -261,7 +261,12 @@ export interface PluginApi {
 
 export interface BuildPlugin extends PackSelection {
   /** Required integrations inherit the owner selection. Explicit config entries control their own selection. */
-  requires?: readonly ('i18n' | ({ name: string; module: string } & CompilerPackSelection))[];
+  requires?: readonly ({
+    name: string;
+    module: string;
+    /** Module URL used as the dependency's resolution base. Defaults to the project config. */
+    resolveFrom?: string;
+  } & CompilerPackSelection)[];
   name: string;
   setup(api: PluginApi): void | Promise<void>;
 }

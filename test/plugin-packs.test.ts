@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
@@ -19,17 +19,37 @@ test('matches behavior and resource packs by their resolved manifest module type
 });
 
 test('each profile builds its own packs and runs its own eligible plugin hooks', async (t) => {
-  const root = await setup(t, 'library-ui');
+  const root = await setup(t);
   const config = join(root, 'config.mts');
   const original = (await readFile(config, 'utf8')).replace('export default defineConfig({', 'const project = defineConfig({');
-  const automatic = run(root, 'plan');
+  const dependency = join(root, 'plugin-dependencies');
 
-  assert.equal(automatic.status, 0, automatic.stderr);
-  assert.doesNotMatch(automatic.stderr, /skipped incompatible pack/);
+  await mkdir(dependency);
+  await writeFile(join(dependency, 'marker.mts'), `
+    export default {
+      name: 'marker',
+      when: pack => pack.moduleTypes.includes('resources'),
+      setup(api) {
+        api.file({
+          include: 'manifest.*', readManifests: true, consume: false,
+          transform(_file, { pack }) {
+            return [{ kind: 'json', pack: pack.id, path: 'marker.json', value: { owner: pack.id } }];
+          },
+        });
+      },
+    };
+  `);
+  await writeFile(join(root, 'packs/gameplay/scripts/main.ts'), 'export const title = "Audit entry";');
   const plugin = `
     const audit = definePlugin({
       name: 'audit',
-      when: pack => isBehaviorPack(pack) && pack.dependencies.includes('shop_ui'),
+      when: pack => isBehaviorPack(pack) && pack.dependencies.includes('resources'),
+      requires: [{
+        name: 'marker',
+        module: './marker.mts',
+        resolveFrom: new URL('./plugin-dependencies/owner.mts', import.meta.url).href,
+        includeLinked: true,
+      }],
       setup(api) {
         api.file({
           when: pack => pack.moduleTypes.includes('script'),
@@ -55,15 +75,15 @@ test('each profile builds its own packs and runs its own eligible plugin hooks',
   await writeFile(config, [
     'import { readFile } from \'node:fs/promises\';',
     'import { join } from \'node:path\';',
-    original.replace('import { defineConfig }', 'import { defineConfig, definePlugin, isBehaviorPack, isResourcePack }'),
+    original.replace('import { defineConfig, definePlugin, isBehaviorPack }', 'import { defineConfig, definePlugin, isBehaviorPack, isResourcePack }'),
     plugin,
     `
-      const { shop, shop_ui } = project.profiles.default.packs;
+      const { gameplay, resources } = project.profiles.default.packs;
       export default defineConfig({
-        defaultProfile: 'shop',
+        defaultProfile: 'audit',
         profiles: {
-          ...project.profiles,
-          shop: { packs: { shop, shop_ui }, plugins: [ui(), audit, disabled] },
+          audit: { packs: { gameplay, resources }, plugins: [audit, disabled] },
+          resources: { packs: { resources: { ...resources, output: 'dist/alternate' } }, plugins: [audit] },
         },
       });
     `,
@@ -78,30 +98,29 @@ test('each profile builds its own packs and runs its own eligible plugin hooks',
   type PlannedPack = { id: string; fileRules: { plugin: string }[]; validation: string[]; finalizers: string[]; compilerHooks: { name: string }[]; moduleRules: { name: string }[] };
   const byId = new Map<string, PlannedPack>(packs.map((pack: PlannedPack) => [pack.id, pack]));
 
-  assert.deepEqual(byId.get('shop_ui')?.fileRules.map(rule => rule.plugin), ['ui', 'i18n']);
-  assert.deepEqual(byId.get('shop')?.fileRules.map(rule => rule.plugin), ['audit']);
-  assert.deepEqual(byId.get('shop')?.validation, ['audit']);
-  assert.deepEqual(byId.get('shop')?.finalizers, ['audit']);
-  assert.deepEqual(byId.get('shop')?.compilerHooks.map(hook => hook.name), ['ui-navigation', 'selected-runtime']);
-  assert.ok(byId.get('shop')?.moduleRules.every(rule => !rule.name.startsWith('audit:')));
+  assert.deepEqual(byId.get('resources')?.fileRules.map(rule => rule.plugin), ['marker']);
+  assert.deepEqual(byId.get('gameplay')?.fileRules.map(rule => rule.plugin), ['audit']);
+  assert.deepEqual(byId.get('gameplay')?.validation, ['audit']);
+  assert.deepEqual(byId.get('gameplay')?.finalizers, ['audit']);
+  assert.deepEqual(byId.get('gameplay')?.compilerHooks.map(hook => hook.name), ['selected-runtime']);
+  assert.ok(byId.get('gameplay')?.moduleRules.every(rule => !rule.name.startsWith('audit:')));
 
-  assert.deepEqual([...byId.keys()], ['shop', 'shop_ui']);
-  const other = run(root, 'plan', '--profile', 'default');
+  assert.deepEqual([...byId.keys()], ['gameplay', 'resources']);
+  const other = run(root, 'plan', '--profile', 'resources');
 
   assert.equal(other.status, 0, other.stderr);
-  assert.equal(JSON.parse(other.stdout).packs.length, 4);
+  assert.deepEqual(JSON.parse(other.stdout).packs.map((pack: PlannedPack) => pack.id), ['resources']);
   assert.doesNotMatch(other.stdout, /"audit"/);
 
   const result = run(root, 'build');
 
   assert.equal(result.status, 0, result.stderr);
-  assert.deepEqual(JSON.parse(await readFile(join(root, 'dist/shop/audit.json'), 'utf8')), { owner: 'shop', finalized: true });
-  const shop = await import(pathToFileURL(join(root, 'dist/shop/scripts/main.js')).href);
+  assert.deepEqual(JSON.parse(await readFile(join(root, 'dist/gameplay/audit.json'), 'utf8')), { owner: 'gameplay', finalized: true });
+  assert.deepEqual(JSON.parse(await readFile(join(root, 'dist/resources/marker.json'), 'utf8')), { owner: 'resources' });
+  const gameplay = await import(pathToFileURL(join(root, 'dist/gameplay/scripts/main.js')).href);
 
-  assert.deepEqual(shop.title, { translate: 'shop.field.menu.title' });
-  await assert.rejects(readFile(join(root, 'dist/lodge/scripts/main.js')), { code: 'ENOENT' });
-  await assert.rejects(readFile(join(root, 'dist/lodge/audit.json')), { code: 'ENOENT' });
-  await assert.rejects(readFile(join(root, 'dist/lodge_ui/ui/_ui_defs.json')), { code: 'ENOENT' });
+  assert.equal(gameplay.title, 'Audit entry');
+  await assert.rejects(readFile(join(root, 'dist/alternate/manifest.json')), { code: 'ENOENT' });
 });
 
 test('rejects eligibility predicates in project plugin configuration', async (t) => {
