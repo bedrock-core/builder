@@ -2,29 +2,29 @@
   "bds": {
     "repository": "https://github.com/Bedrock-OSS/BDS-Versions",
     "branch": "main",
-    "commit": "058c6cfb575eb36bf01e7c0930b0d92b1dfc2240"
+    "commit": "a1f675d22e4c12a666b59d2be0d3480cc7f53a1f"
   },
   "schemaBranches": [
     {
       "repository": "https://github.com/Mojang/bedrock-schemas",
       "branch": "main",
-      "commit": "3ab2bf017ce0b988a7e500936cdd6e7545e828f6"
+      "commit": "8d61721e67cbb1f8be08d0a11fe1e82eb5a5cdca"
     },
     {
       "repository": "https://github.com/Mojang/bedrock-schemas",
       "branch": "preview",
-      "commit": "ac89596d9d311d116d34b7436cbefed8fe0fe2bb"
+      "commit": "a83d6d696a067377a28c1671705cc38423ca10be"
     }
   ],
   "npm": {
     "@minecraft/common": "1790805433716",
-    "@minecraft/server": "1796244344171",
-    "@minecraft/server-gametest": "1796244259182",
-    "@minecraft/server-ui": "1796244327439",
-    "@minecraft/vanilla-data": "1796244227440"
+    "@minecraft/server": "1796836493309",
+    "@minecraft/server-gametest": "1796836350397",
+    "@minecraft/server-ui": "1796836356898",
+    "@minecraft/vanilla-data": "1796836266290"
   },
   "releases": {
-    "Mojang/bedrock-samples": "1796251746000",
-    "GeyserMC/mappings-generator": "1793050808000"
+    "Mojang/bedrock-samples": "1796901501000",
+    "GeyserMC/mappings-generator": "1796750773000"
   }
 }

@@ -11,5 +11,9 @@
     "samplesTag": "v1.26.60.30-preview",
     "samplesSha256": "b7e66ccb64370d345d898ac92cf5a524866657d5aad6ff2655ce1dc6a8d102b9",
     "inputs": "data"
+  },
+  "26.70.3": {
+    "samplesTag": "v1.26.70.3",
+    "samplesSha256": "59544a21ded3fe7dc1ba94b9c64b1dc1d8e1faf606d935af2919ad977890f3f7"
   }
 }
