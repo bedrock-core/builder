@@ -14,7 +14,7 @@ export async function setupProject(t: { after(cleanup: () => Promise<void>): voi
   t.after(() => rm(root, { recursive: true, force: true }));
   await cp(fixture, root, {
     recursive: true,
-    filter: path => !['dist', 'node_modules', '.bedrock-core', '.bedrock-core-builder-cache'].includes(basename(path)),
+    filter: path => !['dist', 'node_modules', '.bedrock-core'].includes(basename(path)),
   });
 
   for (const [name, path] of Object.entries(dependencies)) {

@@ -31,6 +31,8 @@ export default {
 
 `build` and `watch` publish to those paths. `plan` reports them without writing packs. Plugins specify exact destinations for additional outputs. Builder writes editor declarations to the project's `.bedrock-core/generated` directory. An existing nonempty pack destination must contain a `manifest.json` with the same pack UUID. Builder stages the configured outputs together and rolls back replacements if publication fails.
 
+Publication locks and staging use the OS temporary directory. For destinations on another filesystem, Builder prepares the replacement and backup beside the destination so it can rename the pack into place.
+
 ## Feature ownership
 
 | Package | Responsibility |

@@ -45,6 +45,7 @@ try {
   const result = await build(options, {
     observe,
     output: path => send({ type: 'output', path }),
+    publication: paths => send({ type: 'publication', paths }),
     beforeCommit() {
       flush();
       send({ type: 'ready' });

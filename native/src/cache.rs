@@ -2,9 +2,9 @@ use napi::bindgen_prelude::{Buffer, Error, Result};
 use napi_derive::napi;
 use std::fs;
 use std::io::{self, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-pub const DIRECTORY: &str = ".bedrock-core-builder-cache";
+pub const DIRECTORY: &str = ".bedrock-core/cache/build";
 
 #[napi]
 pub struct BuildCache {
@@ -15,27 +15,21 @@ pub struct BuildCache {
 impl BuildCache {
     #[napi(constructor)]
     pub fn new(root: String) -> Result<Self> {
-        let root = dunce::canonicalize(root).map_err(cache_error)?;
-        let directory = root.join(DIRECTORY);
-        let created = match fs::create_dir(&directory) {
-            Ok(()) => true,
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => false,
-            Err(error) => return Err(cache_error(error)),
-        };
-        if dunce::canonicalize(&directory).map_err(cache_error)? != directory || !directory.is_dir()
-        {
-            return Err(Error::from_reason(
-                "Builder cache directory is redirected or inaccessible",
-            ));
-        }
-        let marker = directory.join("owner");
-        if created {
-            fs::write(&marker, b"bedrock-core-builder-cache").map_err(cache_error)?;
-        }
-        if fs::read(&marker).ok().as_deref() != Some(b"bedrock-core-builder-cache") {
-            return Err(Error::from_reason(
-                "Builder cache directory has no owner file",
-            ));
+        let mut directory = dunce::canonicalize(root).map_err(cache_error)?;
+        for component in Path::new(DIRECTORY).iter() {
+            directory.push(component);
+            match fs::create_dir(&directory) {
+                Ok(()) => {}
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+                Err(error) => return Err(cache_error(error)),
+            }
+            if dunce::canonicalize(&directory).map_err(cache_error)? != directory
+                || !directory.is_dir()
+            {
+                return Err(Error::from_reason(
+                    "Builder cache directory is redirected or inaccessible",
+                ));
+            }
         }
         Ok(Self { directory })
     }

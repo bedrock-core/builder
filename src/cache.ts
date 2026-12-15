@@ -6,7 +6,7 @@ import { jsonExtension, parseJson } from './json.ts';
 import { native } from './native.ts';
 import type { BuildCacheStorage } from './native.ts';
 
-export const cacheDirectory = '.bedrock-core-builder-cache';
+export const cacheDirectory = '.bedrock-core/cache/build';
 export type ObserveFiles = (files: readonly string[]) => void;
 export type ReadValue = (kind: 'overlay' | 'artifact' | 'module', key: string) => unknown;
 

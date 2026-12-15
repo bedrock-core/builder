@@ -13,6 +13,7 @@ type BuildResult = Awaited<ReturnType<typeof build>>;
 export type WatchMessage
   = | { type: 'inputs'; files: string[] }
     | { type: 'output'; path: string }
+    | { type: 'publication'; paths: readonly string[] }
     | { type: 'ready' | 'superseded' }
     | { type: 'build'; result: BuildResult }
     | { type: 'error'; message: string };
@@ -28,12 +29,11 @@ function within(parent: string, child: string) {
 }
 
 function internal(root: string, path: string) {
-  return relative(root, path).split(sep).some((part) => {
-    const name = part.toLowerCase();
+  const parts = relative(root, path).toLowerCase().split(sep);
+  const local = parts.join('/');
 
-    return name === '.git' || name === cacheDirectory || name.startsWith('.bedrock-core-builder-stage-')
-      || (name.startsWith('.bedrock-core-builder-') && name.endsWith('.lock'));
-  });
+  return local === cacheDirectory || local.startsWith(cacheDirectory + '/') || cacheDirectory.startsWith(local + '/')
+    || parts.includes('.git');
 }
 
 export async function watchBuild(options: BuildOptions, report: (event: WatchEvent) => void) {
@@ -41,6 +41,7 @@ export async function watchBuild(options: BuildOptions, report: (event: WatchEve
   const canonicalRoot = realpathSync(root);
   const external = new Map<string, StatsListener>();
   const outputs = new Set<string>();
+  let publicationPaths: readonly string[] = [];
   let previousInputs = new Set<string>();
   let currentInputs = new Set<string>();
   let child: ChildProcess | undefined;
@@ -70,7 +71,7 @@ export async function watchBuild(options: BuildOptions, report: (event: WatchEve
 
   function checkUnknownChange() {
     unresolvedEvent = undefined;
-    const stamp = native.watchStamp(canonicalRoot, [...outputs]);
+    const stamp = native.watchStamp(canonicalRoot, [...outputs, ...publicationPaths]);
 
     if (sourceStamp !== stamp) {
       sourceStamp = stamp;
@@ -86,7 +87,7 @@ export async function watchBuild(options: BuildOptions, report: (event: WatchEve
     }
 
     const path = resolve(canonicalRoot, file);
-    const generated = [...outputs].some(output => within(output, path)
+    const generated = [...outputs, ...publicationPaths].some(output => within(output, path)
       || (event === 'change' && within(path, output)));
 
     if (!generated && !internal(canonicalRoot, path)) {
@@ -138,7 +139,7 @@ export async function watchBuild(options: BuildOptions, report: (event: WatchEve
   function start() {
     const building = revision;
 
-    sourceStamp = native.watchStamp(canonicalRoot, [...outputs]);
+    sourceStamp = native.watchStamp(canonicalRoot, [...outputs, ...publicationPaths]);
     currentInputs = new Set();
     const worker = fork(workerPath, [JSON.stringify(options)], { stdio: ['ignore', 'pipe', 'inherit', 'ipc'] });
 
@@ -160,15 +161,20 @@ export async function watchBuild(options: BuildOptions, report: (event: WatchEve
           break;
 
         case 'output': {
-          const path = resolve(canonicalRoot, relative(root, message.path));
+          const path = within(canonicalRoot, message.path) ? message.path : resolve(canonicalRoot, relative(root, message.path));
 
           if (path !== canonicalRoot && within(canonicalRoot, path) && !outputs.has(path)) {
             outputs.add(path);
-            sourceStamp = native.watchStamp(canonicalRoot, [...outputs]);
+            sourceStamp = native.watchStamp(canonicalRoot, [...outputs, ...publicationPaths]);
           }
 
           break;
         }
+
+        case 'publication':
+          publicationPaths = message.paths.filter(path => within(canonicalRoot, path));
+          sourceStamp = native.watchStamp(canonicalRoot, [...outputs, ...publicationPaths]);
+          break;
 
         case 'ready':
           commitTimer = setTimeout(() => {

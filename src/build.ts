@@ -37,6 +37,7 @@ export interface BuildOptions {
 export interface BuildHost {
   observe?: ObserveFiles;
   output?: (path: string) => void;
+  publication?: (paths: readonly string[]) => void;
   beforeCommit?: () => Promise<boolean>;
 }
 
@@ -864,7 +865,9 @@ export async function build(options: BuildOptions = {}, host?: BuildHost) {
       targets.push({ staged: registry, directory: join(config.root, registry) });
     }
 
-    targets.push(...generatedDirectories.map(directory => ({ staged: stagingFor(directory), directory, profile: config.profile })));
+    targets.push(...generatedDirectories.map(directory => ({
+      staged: stagingFor(directory), directory, profile: config.profile, previouslyPublished: previous.includes(directory),
+    })));
 
     for (const directory of retired) {
       host?.output?.(directory);
@@ -879,9 +882,10 @@ export async function build(options: BuildOptions = {}, host?: BuildHost) {
       clear: ![...generated.keys()].some(path => path.startsWith(declarations + '/')),
     });
     const snapshot = native.stagePublication(config.root, packs.map(pack => pack.root), config.protectedInputs, copies,
-      [...generated.values()].map(({ outputPath, contents }) => ({ outputPath, contents })), targets);
+      [...generated.values()].map(({ outputPath, contents }) => ({ outputPath, contents })), targets, digest);
 
     try {
+      snapshot.destinations.forEach(path => host?.output?.(path));
       const failures: unknown[] = [];
 
       for (const { name, pack, run } of validators) {
@@ -911,6 +915,7 @@ export async function build(options: BuildOptions = {}, host?: BuildHost) {
       }
 
       snapshot.stageTargets();
+      host?.publication?.(snapshot.workPaths);
 
       if (publishRegistry && await readRegistry() !== previousRegistry) {
         throw new Error('Plugin output directories changed during the build: ' + config.profile);

@@ -27,7 +27,6 @@ test('template synchronization follows each owning package and keeps Navigation 
     ['ui/packages/navigation/package.json', '0.14.0'],
     ['ui/packages/ore-styled/package.json', '0.10.0'],
     ['ui/packages/ui-runtime/package.json', '0.13.1'],
-    ['apps/packages/catalog/package.json', '0.2.0'],
     ['apps/packages/config/package.json', '0.4.0'],
     ['apps/packages/guides/package.json', '0.3.0'],
     ['server/packages/i18n/package.json', '0.2.0'],
@@ -57,7 +56,6 @@ test('template synchronization follows each owning package and keeps Navigation 
   assert.equal(pkg.dependencies['@bedrock-core/ui-runtime'], '0.13.1');
   assert.equal(pkg.devDependencies.eslint, '^10.3.0');
   assert.equal(pkg.devDependencies['eslint-plugin-react-hooks'], '7.1.1');
-  assert.equal(pkg.dependencies['@bedrock-core/catalog'], '^0.2.0');
   assert.equal(pkg.dependencies['@bedrock-core/config'], '^0.4.0');
   assert.equal(pkg.dependencies['@bedrock-core/guides'], '^0.3.0');
   assert.equal(pkg.dependencies['@bedrock-core/observable'], '^1.1.0');

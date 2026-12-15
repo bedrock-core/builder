@@ -38,7 +38,6 @@ export function syncCliTemplate(root = repository, uiRoot = resolve(root, '../ui
   const packageFile = resolve(template, 'package.json');
   const pkg = read(packageFile);
   const versions = {
-    '@bedrock-core/catalog': read(resolve(root, '../apps/packages/catalog/package.json')).version,
     '@bedrock-core/config': read(resolve(root, '../apps/packages/config/package.json')).version,
     '@bedrock-core/guides': read(resolve(root, '../apps/packages/guides/package.json')).version,
     '@bedrock-core/i18n': read(resolve(root, '../server/packages/i18n/package.json')).version,

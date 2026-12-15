@@ -38,6 +38,7 @@ export interface PublicationTarget {
   directory: string;
   clear?: boolean;
   profile?: string;
+  previouslyPublished?: boolean;
 }
 
 export interface ArtifactClaim {
@@ -55,6 +56,8 @@ export interface ArtifactLedger {
 
 interface StagedPublication {
   readonly directory: string;
+  readonly destinations: readonly string[];
+  readonly workPaths: readonly string[];
   stageTargets(): void;
   commit(): void;
   discard(): void;
@@ -96,7 +99,7 @@ export interface Native {
   readManifests(files: readonly string[], root?: string): string;
   projectManifest(manifest: string, strip: boolean, rewrite: boolean): string;
   matchFiles(paths: readonly string[], include: readonly string[], scope?: readonly string[]): string[];
-  stagePublication(root: string, sourceRoots: readonly string[], protectedInputs: readonly string[], copies: readonly SourceCopy[], generated: readonly GeneratedFile[], targets: readonly PublicationTarget[]): StagedPublication;
+  stagePublication(root: string, sourceRoots: readonly string[], protectedInputs: readonly string[], copies: readonly SourceCopy[], generated: readonly GeneratedFile[], targets: readonly PublicationTarget[], lockKey: (path: string) => string): StagedPublication;
 }
 
 export const native = createRequire(import.meta.url)('../native/builder.node') as Native;

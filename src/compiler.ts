@@ -3,16 +3,16 @@ import { isBuiltin } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, extname, isAbsolute, join, normalize, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { RolldownMagicString, rolldown, VERSION } from 'rolldown';
 import type { Plugin, RolldownBuild } from 'rolldown';
+import { rolldown, RolldownMagicString, VERSION } from 'rolldown';
 import { parseSync, Visitor } from 'rolldown/utils';
-import { digest, observeModuleAncestors } from './cache.ts';
 import type { BuildCache, InputTrace } from './cache.ts';
+import { digest, observeModuleAncestors } from './cache.ts';
 import type { EvaluatedModule, FileContext, FileRef, ModuleEvaluationOptions, ScriptOptions, VirtualModule } from './index.ts';
 import { jsonExtension, jsonOutputPath } from './json.ts';
-import { native } from './native.ts';
 import type { ModuleEmission, ModuleTransforms, RegisteredModuleRule } from './module-transforms.ts';
 import type { Pack, ScriptEntry } from './native.ts';
+import { native } from './native.ts';
 
 type Evaluation = Awaited<ReturnType<FileContext['evaluate']>>;
 

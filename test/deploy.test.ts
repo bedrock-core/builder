@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
@@ -19,6 +19,7 @@ test('deploys validated packs to relative and absolute destinations and adopts m
   await mkdir(behavior);
   await writeFile(join(behavior, 'manifest.json'), JSON.stringify(existing));
   await writeFile(join(behavior, 'stale.txt'), 'legacy output');
+  await writeFile(join(external, '.bedrock-core-builder-gameplay.lock'), '');
   await writeFile(neighbor, 'unrelated pack');
   await writeFile(join(root, 'deploy.mts'), `
     import config from './config.mts';
@@ -43,6 +44,8 @@ test('deploys validated packs to relative and absolute destinations and adopts m
   assert.equal(built.status, 0, built.stderr);
   assert.deepEqual(JSON.parse(built.stdout).packOutputs, { gameplay: behavior, resources });
   assert.equal(await readFile(neighbor, 'utf8'), 'unrelated pack');
+  assert.deepEqual((await readdir(external)).sort(), ['gameplay', 'other-pack.txt']);
+  assert.deepEqual(await readdir(join(root, 'build/resources')), ['resources']);
   await assert.rejects(stat(join(behavior, 'stale.txt')), { code: 'ENOENT' });
   await assert.rejects(stat(join(root, 'dist')), { code: 'ENOENT' });
   assert.match(await readFile(join(behavior, 'scripts/main.js'), 'utf8'), /compiled by the runtime hook/);
@@ -123,6 +126,15 @@ test('preserves previous deployments when superseded or when a later destination
   await assert.rejects(build({ config, profile: 'deploy' }, { beforeCommit: async () => false }), SupersededBuild);
   assert.equal(await readFile(script, 'utf8'), previous);
 
+  await assert.rejects(build({ config, profile: 'deploy' }, {
+    async beforeCommit() {
+      await assert.rejects(build({ config, profile: 'deploy' }), /Could not lock/);
+      assert.equal(await readFile(script, 'utf8'), previous);
+
+      return false;
+    },
+  }), SupersededBuild);
+
   const blocked = join(root, 'build/blocked');
   const conflict = join(root, 'conflict.mts');
 
@@ -143,4 +155,35 @@ test('preserves previous deployments when superseded or when a later destination
   }), /Could not publish/);
   assert.equal(await readFile(script, 'utf8'), previous);
   assert.equal(await readFile(join(blocked, 'keep.txt'), 'utf8'), 'independent writer');
+});
+
+test('migrates a plugin output lock and retires the owned directory when the plugin is removed', async (t) => {
+  const root = await setup(t);
+  const config = join(root, 'plugin-output.mts');
+  const output = join(root, 'generated/api');
+  const legacyLock = join(root, 'generated/.bedrock-core-builder-api.lock');
+
+  await mkdir(output, { recursive: true });
+  await writeFile(join(output, 'stale.txt'), 'old API');
+  await writeFile(legacyLock, (await realpath(root)) + '\0default');
+  await writeFile(config, `
+    import config from './config.mts';
+    const base = config.profiles.default;
+    export default { profiles: { default: {
+      ...base,
+      plugins: [...base.plugins, {
+        name: 'plugin-output',
+        setup(api) {
+          api.outputDirectory('generated/api', () => [{ path: 'index.d.ts', content: 'export {};' }]);
+        },
+      }],
+    } } };
+  `);
+
+  await build({ config });
+  assert.deepEqual(await readdir(join(root, 'generated')), ['api']);
+  assert.deepEqual(await readdir(output), ['index.d.ts']);
+
+  await build({ config: join(root, 'config.mts') });
+  await assert.rejects(stat(output), { code: 'ENOENT' });
 });

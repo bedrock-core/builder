@@ -148,6 +148,30 @@ impl StagedPublication {
             .map_err(Error::from_reason)
     }
 
+    #[napi(getter)]
+    pub fn work_paths(&self) -> Result<Vec<String>> {
+        let output = self
+            .output
+            .as_ref()
+            .ok_or_else(|| Error::from_reason("Build snapshot is no longer staged"))?;
+        Ok(output
+            .work_paths()
+            .map(|path| path.to_string_lossy().into_owned())
+            .collect())
+    }
+
+    #[napi(getter)]
+    pub fn destinations(&self) -> Result<Vec<String>> {
+        let output = self
+            .output
+            .as_ref()
+            .ok_or_else(|| Error::from_reason("Build snapshot is no longer staged"))?;
+        Ok(output
+            .destinations()
+            .map(|path| path.to_string_lossy().into_owned())
+            .collect())
+    }
+
     #[napi]
     pub fn commit(&mut self) -> Result<()> {
         self.output
@@ -171,6 +195,7 @@ pub fn stage_publication(
     copies: Vec<SourceCopy>,
     generated: Vec<GeneratedFile>,
     targets: Vec<PublicationTarget>,
+    lock_key: napi::bindgen_prelude::Function<'_, String, String>,
 ) -> Result<StagedPublication> {
     let output = publish::stage(
         Path::new(&root),
@@ -179,6 +204,7 @@ pub fn stage_publication(
         &copies,
         &generated,
         targets,
+        |path| lock_key.call(path).map_err(|error| error.to_string()),
     )
     .map_err(Error::from_reason)?;
     Ok(StagedPublication {

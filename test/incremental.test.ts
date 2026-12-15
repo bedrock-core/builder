@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { appendFile, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -131,13 +131,18 @@ test('invalidates compiler cache when tsconfig appears or its parent changes', a
 
 test('a damaged cache record is a miss and output stays reproducible', async (t) => {
   const root = await setup(t, 'incremental');
+  const directory = join(root, '.bedrock-core/cache/build');
+  const previous = join(directory, 'previous-profile');
 
+  await mkdir(previous, { recursive: true });
+  await writeFile(join(previous, 'record.json'), '{}');
   buildFixture(root);
+
   const expected = await readFile(join(root, output, 'scripts/main.js'));
-  const directory = join(root, '.bedrock-core-builder-cache');
   const keys = (await readdir(directory)).filter(path => path.endsWith('.entry'));
 
   assert.ok(keys.length > 1);
+  assert.equal(await readFile(join(previous, 'record.json'), 'utf8'), '{}');
   await Promise.all(keys.map(path => writeFile(join(directory, path), 'incomplete record')));
   assert.equal(status(buildFixture(root), main), 'executed');
   assert.deepEqual(await readFile(join(root, output, 'scripts/main.js')), expected);

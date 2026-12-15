@@ -23,7 +23,6 @@
 		"bds:where": "bc-bds where"
 	},
 	"dependencies": {
-		"@bedrock-core/catalog": "^0.3.2",
 		"@bedrock-core/config": "^0.5.2",
 		"@bedrock-core/guides": "^0.4.2",
 		"@bedrock-core/i18n": "^0.3.0",

@@ -5,13 +5,11 @@
  *   declares. Display fields are i18n keys, so other addons render them per
  *   player language, and each field hands back an accessor typed by what it
  *   was given.
- * - `catalog`, `config` and `guides` are the bedrock-core apps: each registers
- *   its own command under this addon's namespace and serves its own screens.
+ * - Config and Guides register their own commands and screens.
  * - A button push opens this addon's own custom UI (../ui/home.screen).
  */
 import { render } from '@bedrock-core/ui';
 import { core } from '@bedrock-core/server';
-import { registerCatalog } from '@bedrock-core/catalog';
 import { registerConfig } from '@bedrock-core/config';
 import { registerGuides } from '@bedrock-core/guides';
 import { ButtonPushAfterEvent, Entity, Player, world } from '@minecraft/server';
@@ -25,7 +23,6 @@ const isPlayer = (entity: Entity): entity is Player => entity.typeId === Minecra
 
 const { config } = core.register({
   manifest,
-  catalog: registerCatalog(),
   config: registerConfig(configDef),
   guides: registerGuides(),
 });

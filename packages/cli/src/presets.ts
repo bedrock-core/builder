@@ -98,14 +98,4 @@ world.afterEvents.playerSpawn.subscribe(({ player, initialSpawn }) => {
 
   await fs.writeJson(configFile, config, { spaces: 2 });
   await fs.writeJson(packageFile, pkg, { spaces: 2 });
-  const testing = preset === 'script' ? ' Run test:mc for the included headless GameTest.' : '';
-
-  await fs.writeFile(path.join(root, 'README.md'), `# ${config.name}
-
-${config.description}
-
-Run build to export the pack, watch to rebuild during development, and build:optimized to produce optimized distribution output.${testing}
-
-https://bedrock-core.drav.dev/docs/cli
-`);
 }

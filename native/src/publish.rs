@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use tempfile::TempDir;
 
 const OWNER_FILE: &str = ".bedrock-core-builder-owner";
+const STAGE_PREFIX: &str = ".bedrock-core-builder-stage-";
 
 #[napi_derive::napi(object)]
 pub struct PublicationTarget {
@@ -14,12 +15,13 @@ pub struct PublicationTarget {
     pub directory: String,
     pub clear: Option<bool>,
     pub profile: Option<String>,
+    pub previously_published: Option<bool>,
 }
 
 pub struct Publication {
     temp: TempDir,
     root: PathBuf,
-    targets: Vec<(PublicationTarget, PathBuf)>,
+    targets: Vec<(PublicationTarget, PathBuf, PathBuf)>,
     staged: Vec<StagedTarget>,
 }
 
@@ -27,6 +29,7 @@ struct Destination {
     path: PathBuf,
     owned: bool,
     lock: File,
+    legacy_lock: Option<(PathBuf, File)>,
     owner: Option<OutputOwner>,
 }
 
@@ -48,6 +51,7 @@ pub fn stage(
     copies: &[SourceCopy],
     generated: &[GeneratedFile],
     targets: Vec<PublicationTarget>,
+    lock_key: impl Fn(String) -> Result<String, String>,
 ) -> Result<Publication, String> {
     let root = canonicalize(root)?;
     let sources = source_roots.iter().map(PathBuf::from).collect::<Vec<_>>();
@@ -59,7 +63,24 @@ pub fn stage(
         })
         .chain(sources.iter().cloned())
         .collect::<Vec<_>>();
-    let targets = resolve_targets(&root, &protected, targets)?;
+    let temp_root = canonicalize(&std::env::temp_dir())?;
+    let lock_root = temp_root.join("bedrock-core-export-locks");
+    let targets = resolve_targets(&root, &protected, targets)?
+        .into_iter()
+        .map(|(target, path)| {
+            let value = path.to_string_lossy();
+            let identity = if cfg!(windows) {
+                identity(&value)
+            } else {
+                value.into_owned()
+            };
+            let key = lock_key(identity)?;
+            if key.len() != 64 || !key.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+                return Err("Invalid publication lock key".into());
+            }
+            Ok((target, path, lock_root.join(format!("{key}.lock"))))
+        })
+        .collect::<Result<Vec<_>, String>>()?;
 
     let mut paths = BTreeSet::new();
     for path in copies
@@ -69,7 +90,7 @@ pub fn stage(
     {
         let path = relative(path)?;
         if !paths.insert(identity(path))
-            || !targets.iter().any(|(target, _)| {
+            || !targets.iter().any(|(target, _, _)| {
                 path.strip_prefix(&target.staged)
                     .is_some_and(|tail| tail.starts_with('/'))
             })
@@ -78,7 +99,7 @@ pub fn stage(
         }
     }
 
-    let temp = stage_in(&std::env::temp_dir())?;
+    let temp = stage_in(&temp_root)?;
     let snapshot = temp.path().join("next");
     fs::create_dir(&snapshot).map_err(|error| error.to_string())?;
     for file in copies {
@@ -121,18 +142,34 @@ impl Publication {
         self.temp.path().join("next")
     }
 
+    pub fn destinations(&self) -> impl Iterator<Item = &Path> {
+        self.targets.iter().map(|(_, path, _)| path.as_path())
+    }
+
+    pub fn work_paths(&self) -> impl Iterator<Item = PathBuf> {
+        self.staged.iter().flat_map(|target| {
+            std::iter::once(target.fallback_directory()).chain(
+                target
+                    .destination
+                    .legacy_lock
+                    .iter()
+                    .map(|(path, _)| path.clone()),
+            )
+        })
+    }
+
     pub fn stage_targets(&mut self) -> Result<(), String> {
         let snapshot = self.directory();
-        for (target, path) in std::mem::take(&mut self.targets) {
+        for (target, path, lock) in std::mem::take(&mut self.targets) {
             let parent = path.parent().unwrap();
             fs::create_dir_all(parent).map_err(|error| format!("{}: {error}", parent.display()))?;
             if !same_path(&canonicalize(parent)?, parent) {
                 return Err(format!("Output parent changed: {}", parent.display()));
             }
-            let temp = stage_in(parent)?;
-            let Some(destination) = Destination::open(path, &target, &self.root)? else {
+            let Some(destination) = Destination::open(path, &target, &self.root, &lock)? else {
                 continue;
             };
+            let temp = stage_in(self.temp.path().parent().unwrap())?;
             if target.clear == Some(true) {
                 self.staged.push(StagedTarget {
                     temp,
@@ -144,20 +181,9 @@ impl Publication {
             let source = snapshot.join(&target.staged);
             let next = temp.path().join("next");
             fs::create_dir_all(&source).map_err(|error| error.to_string())?;
-            match rename_snapshot(&source, &next) {
-                Ok(()) => {}
-                Err(error) if error.kind() == std::io::ErrorKind::CrossesDevices => {
-                    copy_tree(&source, &next).map_err(|error| {
-                        format!("Could not stage {}: {error}", destination.path.display())
-                    })?;
-                }
-                Err(error) => {
-                    return Err(format!(
-                        "Could not stage {}: {error}",
-                        destination.path.display()
-                    ));
-                }
-            }
+            rename_snapshot(&source, &next).map_err(|error| {
+                format!("Could not stage {}: {error}", destination.path.display())
+            })?;
             self.staged.push(StagedTarget {
                 temp,
                 destination,
@@ -184,6 +210,9 @@ impl Publication {
             }
             installed.push(target);
         }
+        for target in installed {
+            target.destination.remove_legacy_lock();
+        }
         Ok(())
     }
 }
@@ -193,19 +222,26 @@ impl Destination {
         path: PathBuf,
         target: &PublicationTarget,
         root: &Path,
+        lock_path: &Path,
     ) -> Result<Option<Self>, String> {
         let uuid = target.uuid.as_deref();
         let clear = target.clear == Some(true);
-        let name = path.file_name().unwrap().to_string_lossy();
-        let mut lock = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(path.with_file_name(format!(".bedrock-core-builder-{name}.lock")))
-            .map_err(|error| format!("Could not open output lock: {error}"))?;
-        lock.try_lock()
-            .map_err(|error| format!("Could not lock {}: {error}", path.display()))?;
+        let lock_root = lock_path.parent().unwrap();
+        match fs::create_dir(lock_root) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(format!("Could not create {}: {error}", lock_root.display())),
+        }
+        if !lock_root.is_dir() || !same_path(&canonicalize(lock_root)?, lock_root) {
+            return Err(format!(
+                "Output lock directory is redirected: {}",
+                lock_root.display()
+            ));
+        }
+        let mut lock = open_lock(lock_path, &path, true)?.unwrap();
+        let legacy_path = legacy_lock_path(&path);
+        let mut legacy_lock = open_lock(&legacy_path, &path, false)?;
+        let mut legacy_owner = String::new();
         let owner = if uuid.is_none() {
             let mut previous = String::new();
             lock.read_to_string(&mut previous)
@@ -215,21 +251,36 @@ impl Destination {
                 current.push('\0');
                 current.push_str(profile);
             }
+            if let Some(file) = &mut legacy_lock {
+                file.read_to_string(&mut legacy_owner)
+                    .map_err(|error| error.to_string())?;
+            }
             Some(OutputOwner { previous, current })
         } else {
             None
         };
+        let recorded_owner = owner.as_ref().map_or("", |owner| {
+            if owner.previous.is_empty() {
+                legacy_owner.as_str()
+            } else {
+                owner.previous.as_str()
+            }
+        });
+        // The project registry survives temp cleanup. Retiring a directory still
+        // requires a record that this profile published it most recently.
+        let registered = recorded_owner.is_empty()
+            && target.previously_published == Some(true)
+            && same_path(&path, Path::new(&target.directory));
         let owned_by_profile = owner
             .as_ref()
-            .is_some_and(|owner| owner.previous == owner.current);
+            .is_some_and(|owner| recorded_owner == owner.current);
         let internal = is_internal(target);
         if clear && !owned_by_profile && !internal {
             return Ok(None);
         }
         let generated_owned = internal
-            || owner
-                .as_ref()
-                .is_some_and(|owner| owner.previous.split('\0').next() == root.to_str())
+            || registered
+            || (!recorded_owner.is_empty() && recorded_owner.split('\0').next() == root.to_str())
             || (uuid.is_none() && is_legacy_output(&path, root));
         let owned = match fs::symlink_metadata(&path) {
             Ok(metadata)
@@ -271,6 +322,15 @@ impl Destination {
             path,
             owned,
             lock,
+            legacy_lock: legacy_lock
+                .filter(|file| {
+                    if uuid.is_some() {
+                        file.metadata().is_ok_and(|info| info.len() == 0)
+                    } else {
+                        !legacy_owner.is_empty() && legacy_owner.split('\0').next() == root.to_str()
+                    }
+                })
+                .map(|file| (legacy_path, file)),
             owner,
         }))
     }
@@ -290,22 +350,43 @@ impl Destination {
         }
         Ok(())
     }
+
+    fn remove_legacy_lock(&self) {
+        if let Some((path, _)) = &self.legacy_lock {
+            let _ = fs::remove_file(path);
+        }
+    }
 }
 
 impl StagedTarget {
     fn install(&mut self) -> Result<(), String> {
-        let path = &self.destination.path;
-        let previous = self.temp.path().join("previous");
-        if self.destination.owned {
-            rename_snapshot(path, &previous).map_err(|error| {
-                format!("Could not move previous output {}: {error}", path.display())
-            })?;
+        if let Err(error) = self.first_move() {
+            if error.kind() != std::io::ErrorKind::CrossesDevices {
+                return Err(self.publish_error(error));
+            }
+            // Both the replacement and its backup must be on the destination filesystem.
+            let fallback = self.fallback_directory();
+            let local = tempfile::Builder::new()
+                .prefix(fallback.file_name().unwrap())
+                .rand_bytes(0)
+                .tempdir_in(fallback.parent().unwrap())
+                .map_err(|error| self.publish_error(error))?;
+            if !self.clear {
+                copy_tree(&self.temp.path().join("next"), &local.path().join("next"))
+                    .map_err(|error| self.publish_error(error))?;
+            }
+            self.temp = local;
+            self.first_move()
+                .map_err(|error| self.publish_error(error))?;
         }
         if self.clear {
             return Ok(());
         }
-        if let Err(error) = rename_snapshot(&self.temp.path().join("next"), path) {
-            let error = format!("Could not publish {}: {error}", path.display());
+        if self.destination.owned
+            && let Err(error) =
+                rename_snapshot(&self.temp.path().join("next"), &self.destination.path)
+        {
+            let error = self.publish_error(error);
             return match self.restore() {
                 Ok(()) => Err(error),
                 Err(restore_error) => Err(format!("{error}\n{restore_error}")),
@@ -322,6 +403,30 @@ impl StagedTarget {
             };
         }
         Ok(())
+    }
+
+    fn first_move(&self) -> std::io::Result<()> {
+        let path = &self.destination.path;
+        if self.destination.owned {
+            rename_snapshot(path, &self.temp.path().join("previous"))
+        } else if self.clear {
+            Ok(())
+        } else {
+            rename_snapshot(&self.temp.path().join("next"), path)
+        }
+    }
+
+    fn fallback_directory(&self) -> PathBuf {
+        self.destination
+            .path
+            .with_file_name(self.temp.path().file_name().unwrap())
+    }
+
+    fn publish_error(&self, error: std::io::Error) -> String {
+        format!(
+            "Could not publish {}: {error}",
+            self.destination.path.display()
+        )
     }
 
     fn rollback(&mut self) -> Result<(), String> {
@@ -448,9 +553,37 @@ fn canonicalize(path: &Path) -> Result<PathBuf, String> {
     dunce::canonicalize(path).map_err(|error| format!("{}: {error}", path.display()))
 }
 
+fn legacy_lock_path(path: &Path) -> PathBuf {
+    let name = path.file_name().unwrap().to_string_lossy();
+    path.with_file_name(format!(".bedrock-core-builder-{name}.lock"))
+}
+
+fn open_lock(path: &Path, destination: &Path, create: bool) -> Result<Option<File>, String> {
+    match fs::symlink_metadata(path) {
+        Ok(metadata) if !metadata.is_file() || !same_path(&canonicalize(path)?, path) => {
+            return Err(format!(
+                "Expected a regular output lock: {}",
+                path.display()
+            ));
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound && !create => return Ok(None),
+        _ => {}
+    }
+    let lock = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(create)
+        .truncate(false)
+        .open(path)
+        .map_err(|error| format!("Could not open output lock: {error}"))?;
+    lock.try_lock()
+        .map_err(|error| format!("Could not lock {}: {error}", destination.display()))?;
+    Ok(Some(lock))
+}
+
 fn stage_in(parent: &Path) -> Result<TempDir, String> {
     tempfile::Builder::new()
-        .prefix(".bedrock-core-builder-stage-")
+        .prefix(STAGE_PREFIX)
         .tempdir_in(parent)
         .map_err(|error| format!("Could not stage output in {}: {error}", parent.display()))
 }
