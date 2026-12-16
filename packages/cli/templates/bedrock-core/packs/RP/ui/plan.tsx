@@ -1,5 +1,5 @@
 /** @jsxImportSource @bedrock-core/ui */
-import { Card, Divider, theme } from '@bedrock-core/ui/ore-styled';
+import { Card, Divider, theme } from '@bedrock-core/ore-styled';
 import { type JSX, Panel, Text } from '@bedrock-core/ui';
 import { Link, CommonActions } from '@bedrock-core/navigation';
 

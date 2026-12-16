@@ -1,4 +1,4 @@
-import { loadPlugin } from './config.ts';
+import { loadRequirement } from './config.ts';
 import type { ResolvedConfig } from './config.ts';
 import type { BuildPlugin, PackCondition, PackInfo } from './index.ts';
 
@@ -32,8 +32,7 @@ export function withLinkedPacks(owners: readonly PackInfo[], packs: readonly Pac
 type SelectedPlugin = { plugin: BuildPlugin; owners: readonly PackInfo[] };
 
 export async function selectPlugins(config: ResolvedConfig, packs: readonly PackInfo[], track: (file: string) => void) {
-  const configured = await Promise.all(config.plugins.map(entry => loadPlugin(entry, config, track)));
-  const explicit = configured.map(plugin => ({ plugin, owners: matchPacks(packs, plugin.when, plugin.name) }));
+  const explicit = config.plugins.map(plugin => ({ plugin, owners: matchPacks(packs, plugin.when, plugin.name) }));
   const explicitNames = new Set(explicit.map(({ plugin }) => plugin.name));
   const implicit = new Map<string, { plugin: BuildPlugin; owners: PackInfo[]; considered: Set<string> }>();
   const pending = explicit.filter(application => application.owners.length > 0);
@@ -54,7 +53,7 @@ export async function selectPlugins(config: ResolvedConfig, packs: readonly Pack
       let entry = implicit.get(requirement.name);
 
       if (!entry) {
-        const required = await loadPlugin({ module: requirement.module }, config, track, requirement.resolveFrom);
+        const required = await loadRequirement(requirement.module, config, track, requirement.resolveFrom);
 
         if (required.name !== requirement.name) {
           throw new Error(requirement.module + ' must provide the ' + requirement.name + ' plugin');

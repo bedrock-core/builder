@@ -1,6 +1,6 @@
 import { registerGuides } from '@bedrock-core/guides';
 import { core } from '@bedrock-core/server';
-import { i18n } from '../i18n';
+import { i18n } from '../../RP/texts';
 import loot from '../loot_tables/drop.json';
 import manifest from '../manifest.json';
 

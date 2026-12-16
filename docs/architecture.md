@@ -13,7 +13,9 @@
 Each profile maps pack IDs to an `input` and an `output`. Inputs are project-relative and outputs specify the exact pack directory. Outputs can be absolute or relative to the project. Set `manifest` to select an alternate source and `scripts` to override compiler settings on a pack.
 
 ```mts
-export default {
+import { defineConfig } from '@bedrock-core/builder';
+
+defineConfig({
   profiles: {
     test: {
       packs: {
@@ -26,7 +28,7 @@ export default {
       },
     },
   },
-};
+});
 ```
 
 `build` and `watch` publish to those paths. `plan` reports them without writing packs. Plugins specify exact destinations for additional outputs. Builder writes editor declarations to the project's `.bedrock-core/generated` directory. An existing nonempty pack destination must contain a `manifest.json` with the same pack UUID. Builder stages the configured outputs together and rolls back replacements if publication fails.

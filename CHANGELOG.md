@@ -1,5 +1,9 @@
 # @bedrock-core/builder
 
+## 1.0.0-beta.1
+
+- Call `defineConfig` once in a JavaScript or TypeScript module with no exports. Each profile declares pack inputs, outputs, scripts and imported plugins. Build and watch pack manifests and cache unchanged outputs.
+
 ## 0.3.0
 
 ### Minor Changes

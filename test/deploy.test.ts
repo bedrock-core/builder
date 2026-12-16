@@ -22,14 +22,15 @@ test('deploys validated packs to relative and absolute destinations and adopts m
   await writeFile(join(external, '.bedrock-core-builder-gameplay.lock'), '');
   await writeFile(neighbor, 'unrelated pack');
   await writeFile(join(root, 'deploy.mts'), `
-    import config from './config.mts';
-    export default { ...config, profiles: { deploy: {
+    import { defineConfig } from '@bedrock-core/builder';
+    import { project as config } from './project.mts';
+    defineConfig({ ...config, profiles: { deploy: {
       ...config.profiles.deploy,
       packs: {
         ...config.profiles.deploy.packs,
         gameplay: { ...config.profiles.deploy.packs.gameplay, output: ${JSON.stringify(behavior)}, scripts: { sourcemap: true } },
       },
-    } } };
+    } } });
   `);
 
   const args = ['--config', 'deploy.mts', '--profile', 'deploy'];
@@ -64,11 +65,12 @@ test('refuses to replace a different pack and keeps each pack at its exact outpu
   const config = join(root, 'deploy.mts');
 
   await writeFile(config, `
-    import config from './config.mts';
+    import { defineConfig } from '@bedrock-core/builder';
+    import { project as config } from './project.mts';
     const base = config.profiles.default;
-    export default { profiles: { default: { ...base, packs: {
+    defineConfig({ profiles: { default: { ...base, packs: {
       ...base.packs, gameplay: { ...base.packs.gameplay, output: 'target' },
-    } } } };
+    } } } });
   `);
   await mkdir(destination);
   await writeFile(join(destination, 'manifest.json'), otherPack);
@@ -86,11 +88,12 @@ test('refuses to replace a different pack and keeps each pack at its exact outpu
   const overlapping = join(root, 'overlapping.mts');
 
   await writeFile(overlapping, `
-    import config from './config.mts';
+    import { defineConfig } from '@bedrock-core/builder';
+    import { project as config } from './project.mts';
     const base = config.profiles.default;
-    export default { profiles: { default: { ...base, packs: {
+    defineConfig({ profiles: { default: { ...base, packs: {
       ...base.packs, gameplay: { ...base.packs.gameplay, output: 'packs/gameplay/target' },
-    } } } };
+    } } } });
   `);
   await assert.rejects(build({ config: overlapping }), /overlaps project inputs/);
   await assert.rejects(stat(join(root, 'packs/gameplay/target')), { code: 'ENOENT' });
@@ -102,14 +105,15 @@ test('refuses to replace a different pack and keeps each pack at its exact outpu
   await mkdir(otherInput);
   await writeFile(join(otherInput, 'manifest.json'), sameManifest);
   await writeFile(otherProfile, `
-    import config from './config.mts';
+    import { defineConfig } from '@bedrock-core/builder';
+    import { project as config } from './project.mts';
     const base = config.profiles.default;
-    export default { profiles: {
+    defineConfig({ profiles: {
       default: { ...base, packs: {
         ...base.packs, gameplay: { ...base.packs.gameplay, output: 'packs/other' },
       } },
       other: { packs: { other: { input: 'packs/other', output: 'dist/other' } } },
-    } };
+    } });
   `);
   await assert.rejects(build({ config: otherProfile }), /overlaps project inputs/);
   assert.equal(await readFile(join(otherInput, 'manifest.json'), 'utf8'), sameManifest);
@@ -139,11 +143,12 @@ test('preserves previous deployments when superseded or when a later destination
   const conflict = join(root, 'conflict.mts');
 
   await writeFile(conflict, `
-    import config from './config.mts';
+    import { defineConfig } from '@bedrock-core/builder';
+    import { project as config } from './project.mts';
     const base = config.profiles.deploy;
-    export default { profiles: { default: { ...base, packs: {
+    defineConfig({ profiles: { default: { ...base, packs: {
       ...base.packs, resources: { ...base.packs.resources, output: 'build/blocked' },
-    } } } };
+    } } } });
   `);
   await assert.rejects(build({ config: conflict }, {
     async beforeCommit() {
@@ -167,9 +172,10 @@ test('migrates a plugin output lock and retires the owned directory when the plu
   await writeFile(join(output, 'stale.txt'), 'old API');
   await writeFile(legacyLock, (await realpath(root)) + '\0default');
   await writeFile(config, `
-    import config from './config.mts';
+    import { defineConfig } from '@bedrock-core/builder';
+    import { project as config } from './project.mts';
     const base = config.profiles.default;
-    export default { profiles: { default: {
+    defineConfig({ profiles: { default: {
       ...base,
       plugins: [...base.plugins, {
         name: 'plugin-output',
@@ -177,7 +183,7 @@ test('migrates a plugin output lock and retires the owned directory when the plu
           api.outputDirectory('generated/api', () => [{ path: 'index.d.ts', content: 'export {};' }]);
         },
       }],
-    } } };
+    } } });
   `);
 
   await build({ config });

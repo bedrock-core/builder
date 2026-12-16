@@ -21,7 +21,6 @@ test('matches behavior and resource packs by their resolved manifest module type
 test('each profile builds its own packs and runs its own eligible plugin hooks', async (t) => {
   const root = await setup(t);
   const config = join(root, 'config.mts');
-  const original = (await readFile(config, 'utf8')).replace('export default defineConfig({', 'const project = defineConfig({');
   const dependency = join(root, 'plugin-dependencies');
 
   await mkdir(dependency);
@@ -75,11 +74,12 @@ test('each profile builds its own packs and runs its own eligible plugin hooks',
   await writeFile(config, [
     'import { readFile } from \'node:fs/promises\';',
     'import { join } from \'node:path\';',
-    original.replace('import { defineConfig, definePlugin, isBehaviorPack }', 'import { defineConfig, definePlugin, isBehaviorPack, isResourcePack }'),
+    'import { defineConfig, definePlugin, isBehaviorPack, isResourcePack } from \'@bedrock-core/builder\';',
+    'import { project } from \'./project.mts\';',
     plugin,
     `
       const { gameplay, resources } = project.profiles.default.packs;
-      export default defineConfig({
+      defineConfig({
         defaultProfile: 'audit',
         profiles: {
           audit: { packs: { gameplay, resources }, plugins: [audit, disabled] },
@@ -132,17 +132,18 @@ test('rejects eligibility predicates in project plugin configuration', async (t)
   };
   const project = { profiles: { default: { packs, plugins: [{ module: './rules.mts', when: 'behavior' }] } } };
 
-  await writeFile(config, 'export default ' + JSON.stringify(project));
+  await writeFile(config, `import { defineConfig } from '@bedrock-core/builder';\ndefineConfig(${JSON.stringify(project)});`);
   const result = run(root, 'plan', '--config', 'config.mts');
 
   assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /Plugin eligibility is defined by the plugin/);
+  assert.match(result.stderr, /Import each plugin/);
 
   await writeFile(config, `
-    export default { profiles: { default: {
+    import { defineConfig } from '@bedrock-core/builder';
+    defineConfig({ profiles: { default: {
       packs: ${JSON.stringify(packs)},
       plugins: [{ plugin: { name: 'example', setup() {} }, when: () => true }],
-    } } };
+    } } });
   `);
   const ts = run(root, 'plan', '--config', 'config.mts');
 
@@ -150,10 +151,11 @@ test('rejects eligibility predicates in project plugin configuration', async (t)
   assert.match(ts.stderr, /Plugin eligibility is defined by the plugin/);
 
   await writeFile(config, `
-    export default { profiles: { default: {
+    import { defineConfig } from '@bedrock-core/builder';
+    defineConfig({ profiles: { default: {
       packs: ${JSON.stringify(packs)},
       plugins: [{ name: 'invalid', when: 'behavior', setup() {} }],
-    } } };
+    } } });
   `);
   const string = run(root, 'plan', '--config', 'config.mts');
 

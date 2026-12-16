@@ -102,7 +102,7 @@ test('copies pack icons into each linked resource pack and supports a resource-o
   const gameplay = join(root, 'packs/gameplay');
   const annex = join(root, 'packs/annex');
   const config = join(root, 'config.mts');
-  const project = (await import(pathToFileURL(config).href)).default;
+  const { project } = await import(pathToFileURL(join(root, 'project.mts')).href);
   const icon = await readFile(join(gameplay, 'pack_icon.png'));
   const uuid = 'd44601dc-a1c0-45f1-b7f0-21054efde9e1';
 
@@ -123,7 +123,7 @@ test('copies pack icons into each linked resource pack and supports a resource-o
 
   project.profiles.default.packs.annex = pack;
   project.profiles.assets = { packs: { annex: { ...pack, output: 'dist/annex-only' } } };
-  await writeFile(config, 'export default ' + JSON.stringify(project));
+  await writeFile(config, `import { defineConfig } from '@bedrock-core/builder';\ndefineConfig(${JSON.stringify(project)});`);
 
   await build({ config });
   assert.deepEqual(await readFile(join(root, 'dist/resources/textures/test_feature/pack_icon.png')), icon);
@@ -136,10 +136,14 @@ test('evaluates TS and JS manifests before pack resolution and keeps manifest so
   const root = await setup(t, 'manifest-profiles');
   const config = join(root, 'generator.config.mts');
   const options = { config, profile: 'preview' };
-  const project = (await import(pathToFileURL(join(root, 'config.mts')).href)).default;
 
-  project.profiles.preview.plugins = [{ module: '@bedrock-core/builder-generator' }];
-  await writeFile(config, 'export default ' + JSON.stringify(project));
+  await writeFile(config, `
+    import { defineConfig } from '@bedrock-core/builder';
+    import { generator } from '@bedrock-core/builder-generator';
+    import { project } from './project.mts';
+    const { profiles } = project;
+    defineConfig({ profiles: { ...profiles, preview: { ...profiles.preview, plugins: [generator()] } } });
+  `);
   const inspected = await plan(options);
 
   for (const file of ['manifest.preview.ts', 'manifest.test.json', 'profile-labels.ts', 'manifest.js']) {
@@ -196,7 +200,7 @@ test('spreads imported manifest objects in TypeScript and JavaScript profiles', 
     'import type { ManifestSource } from \'@bedrock-core/builder/manifest\';',
     'export default ' + base.trim() + ' satisfies ManifestSource;',
   ].join('\n'));
-  const project = (await import(pathToFileURL(join(root, 'config.mts')).href)).default;
+  const { project } = await import(pathToFileURL(join(root, 'project.mts')).href);
 
   for (const [file, source] of [
     ['manifest.spread.ts', 'import base from \'./authored-base.ts\';'],
@@ -210,7 +214,7 @@ test('spreads imported manifest objects in TypeScript and JavaScript profiles', 
     const profile = project.profiles.default;
 
     project.profiles.spread = { ...profile, packs: { ...profile.packs, gameplay: { ...profile.packs.gameplay, manifest: file } } };
-    await writeFile(config, 'export default ' + JSON.stringify(project));
+    await writeFile(config, `import { defineConfig } from '@bedrock-core/builder';\ndefineConfig(${JSON.stringify(project)});`);
     await build({ config, profile: 'spread' });
     const output = JSON.parse(await readFile(join(root, 'dist/gameplay/manifest.json'), 'utf8'));
 
@@ -232,12 +236,12 @@ test('resolves a JSON profile through a default TS manifest and enforces a singl
   await writeFile(module, 'export default async () => (' + baseContent + ');');
   const config = join(root, 'release.config.mts');
   const options = { config };
-  const project = (await import(pathToFileURL(join(root, 'config.mts')).href)).default;
+  const { project } = await import(pathToFileURL(join(root, 'project.mts')).href);
   const alternate = 'release.json';
   const profile = project.profiles.default;
 
   project.profiles.release = { ...profile, packs: { ...profile.packs, gameplay: { ...profile.packs.gameplay, manifest: alternate } } };
-  await writeFile(config, 'export default ' + JSON.stringify(project));
+  await writeFile(config, `import { defineConfig } from '@bedrock-core/builder';\ndefineConfig(${JSON.stringify(project)});`);
   await writeFile(join(gameplay, alternate), JSON.stringify({
     extends: './manifest.ts', header: { ...JSON.parse(baseContent).header, description: 'Release settings' },
     metadata: { license: 'MIT' },

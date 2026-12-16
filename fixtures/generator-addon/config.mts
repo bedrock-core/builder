@@ -1,7 +1,7 @@
-import { defineConfig } from '../../src/index.ts';
+import { defineConfig } from '@bedrock-core/builder';
 import { generator } from '@bedrock-core/builder-generator';
 
-export default defineConfig({
+defineConfig({
   profiles: {
     default: {
       packs: {

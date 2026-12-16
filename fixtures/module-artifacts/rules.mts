@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { definePlugin, isBehaviorPack } from '../../src/index.ts';
+import { definePlugin, isBehaviorPack } from '@bedrock-core/builder';
 
 export default definePlugin({
   name: 'module-fixture',

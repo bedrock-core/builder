@@ -1,29 +1,16 @@
-/**
- * Entry point — the full bedrock-core stack in one file:
- *
- * - `core.register()` brings the addon online and installs everything the addon
- *   declares. Display fields are i18n keys, so other addons render them per
- *   player language, and each field hands back an accessor typed by what it
- *   was given.
- * - Config and Guides register their own commands and screens.
- * - A button push opens this addon's own custom UI (../ui/home.screen).
- */
 import { render } from '@bedrock-core/ui';
 import { core } from '@bedrock-core/server';
-import { registerConfig } from '@bedrock-core/config';
 import { registerGuides } from '@bedrock-core/guides';
 import { ButtonPushAfterEvent, Entity, Player, world } from '@minecraft/server';
 import { MinecraftEntityTypes } from '@minecraft/vanilla-data';
-import { configDef } from './config';
-import { i18n } from '../i18n';
-import homeScreen from '../ui/home.screen';
-import manifest from '../manifest.json';
+import settings from './settings.ui';
+import { i18n } from '../../RP/texts';
+import homeScreen from '../../RP/ui/home.screen';
 
 const isPlayer = (entity: Entity): entity is Player => entity.typeId === MinecraftEntityTypes.Player;
 
 const { config } = core.register({
-  manifest,
-  config: registerConfig(configDef),
+  ...settings,
   guides: registerGuides(),
 });
 

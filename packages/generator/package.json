@@ -1,6 +1,6 @@
 {
   "name": "@bedrock-core/builder-generator",
-  "version": "0.3.0",
+  "version": "1.0.0-beta.1",
   "type": "module",
   "description": "Standalone typed TS/JS content generation for @bedrock-core projects",
   "exports": {
@@ -40,7 +40,7 @@
     "directory": "packages/generator"
   },
   "peerDependencies": {
-    "@bedrock-core/builder": "*"
+    "@bedrock-core/builder": "* || ^1.0.0-beta.1"
   },
   "devDependencies": {
     "@bedrock-core/builder": "workspace:*"

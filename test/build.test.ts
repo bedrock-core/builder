@@ -45,12 +45,18 @@ test('discovers module configs and leaves pack metadata to the authored manifest
   assert.equal(run(root, 'build').status, 0);
   assert.deepEqual(JSON.parse(await readFile(join(root, 'dist/gameplay/manifest.json'), 'utf8')).metadata, manifest.metadata);
 
-  for (const [file, code] of [
-    ['alternate.ts', 'export default'],
-    ['alternate.js', 'export default'],
-    ['alternate.cjs', 'module.exports ='],
-  ]) {
-    await writeFile(join(root, file), code + ' { profiles: { default: { packs: { gameplay: { input: "packs/gameplay", output: "dist/gameplay" }, resources: { input: "packs/resources", output: "dist/resources" } } } } };');
+  for (const extension of ['ts', 'js', 'mts', 'mjs', 'cts', 'cjs']) {
+    const file = 'alternate.' + extension;
+    const sdk = extension.startsWith('c')
+      ? 'const { defineConfig } = require(\'@bedrock-core/builder\');'
+      : 'import { defineConfig } from \'@bedrock-core/builder\';';
+
+    await writeFile(join(root, file), sdk + `
+      defineConfig({ profiles: { default: { packs: {
+        gameplay: { input: 'packs/gameplay', output: 'dist/gameplay' },
+        resources: { input: 'packs/resources', output: 'dist/resources' },
+      } } } });
+    `);
     const planned = run(root, 'plan', '--config', file);
 
     assert.equal(planned.status, 0, planned.stderr);
@@ -66,7 +72,7 @@ test('discovers module configs and leaves pack metadata to the authored manifest
       /Invalid script options for pack gameplay in profile default/],
     [{ profiles: { default: { packs: { gameplay: { input: 'packs/gameplay' } } } } }, /requires input and output/],
   ] as const) {
-    await writeFile(join(root, 'invalid.mts'), 'export default ' + JSON.stringify(config));
+    await writeFile(join(root, 'invalid.mts'), `import { defineConfig } from '@bedrock-core/builder';\ndefineConfig(${JSON.stringify(config)});`);
     const invalid = run(root, 'plan', '--config', 'invalid.mts');
 
     assert.notEqual(invalid.status, 0);
@@ -147,7 +153,10 @@ test('builds a pack-scoped template and runtime hook with the same compiler', as
 test('builds from JavaScript and replaces only its own output snapshots', async (t) => {
   const root = await setup(t);
 
-  await writeFile(join(root, 'standalone.mjs'), 'export default { profiles: { default: { packs: { gameplay: { input: "packs/gameplay", output: "output/gameplay" } } } } };');
+  await writeFile(join(root, 'standalone.mjs'), `
+    import { defineConfig } from '@bedrock-core/builder';
+    defineConfig({ profiles: { default: { packs: { gameplay: { input: 'packs/gameplay', output: 'output/gameplay' } } } } });
+  `);
   await writeFile(join(root, 'packs/gameplay/scripts/main.ts'), 'export const value: number = 42;\n');
   const command = ['build', '--config', 'standalone.mjs'];
   const output = join(root, 'output');

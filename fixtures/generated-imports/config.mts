@@ -1,4 +1,4 @@
-import { defineConfig, definePlugin } from '../../src/index.ts';
+import { defineConfig, definePlugin } from '@bedrock-core/builder';
 import { generator } from '@bedrock-core/builder-generator';
 
 const sideStarted = Promise.withResolvers<void>();
@@ -60,7 +60,7 @@ const summary = definePlugin({
   },
 });
 
-export default defineConfig({
+defineConfig({
   profiles: {
     default: {
       packs: {

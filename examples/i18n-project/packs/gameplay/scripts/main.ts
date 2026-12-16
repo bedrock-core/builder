@@ -1,3 +1,3 @@
-import { i18n } from '../i18n';
+import { i18n } from '../../visuals/texts';
 
 console.warn(i18n.t($ => $.shop.intro));

@@ -271,11 +271,6 @@ export interface BuildPlugin extends PackSelection {
   setup(api: PluginApi): void | Promise<void>;
 }
 
-export interface PluginModule {
-  module: string;
-  options?: unknown;
-}
-
 export interface ScriptOptions {
   tsconfig?: string;
   generatedImports?: Readonly<Record<string, string>>;
@@ -298,7 +293,7 @@ export interface PackConfig {
 
 export interface Profile {
   packs: Readonly<Record<string, PackConfig>>;
-  plugins?: readonly (BuildPlugin | PluginModule)[];
+  plugins?: readonly BuildPlugin[];
   concurrency?: number;
   pretty?: JsonFormatting | false;
 }
@@ -313,9 +308,7 @@ export interface ProjectConfig {
   profiles: Readonly<Record<string, Profile>>;
 }
 
-export function defineConfig(config: ProjectConfig): ProjectConfig {
-  return config;
-}
+export { defineConfig } from './definition.ts';
 
 export function definePlugin(plugin: BuildPlugin): BuildPlugin {
   return plugin;

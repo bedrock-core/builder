@@ -1,4 +1,4 @@
-/** Default locale resources. Import translated locales in i18n/index.ts. */
+/** Default locale resources. Import translated locales in texts/index.ts. */
 export default {
   pack: { name: '{{DISPLAY_NAME}}', description: '{{DESCRIPTION}}' },
   example: {

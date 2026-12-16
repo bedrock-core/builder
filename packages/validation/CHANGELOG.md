@@ -1,5 +1,9 @@
 # @bedrock-core/builder-validation
 
+## 1.0.0-beta.1
+
+- Validate pack documents and run Minecraft Creator Tools through the Builder plugin API.
+
 ## 0.3.0
 
 ### Minor Changes

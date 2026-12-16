@@ -1,8 +1,8 @@
-import { defineConfig } from '../../src/index.ts';
+import { defineConfig } from '@bedrock-core/builder';
 import { generator } from '@bedrock-core/builder-generator';
 import { validation } from '@bedrock-core/builder-validation';
 
-export default defineConfig({
+defineConfig({
   profiles: {
     default: {
       packs: {

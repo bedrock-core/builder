@@ -6,11 +6,11 @@ import {
   Radio,
   theme,
   Toggle,
-} from '@bedrock-core/ui/ore-styled';
+} from '@bedrock-core/ore-styled';
 import { Fragment, type JSX, Panel, Screen, Text, useState } from '@bedrock-core/ui';
 import { Link, createStackNavigator, createStaticNavigation } from '@bedrock-core/navigation';
-import { i18n } from '../i18n';
-import manifest from '../manifest.json';
+import { i18n } from '../texts';
+import profileScreen from './profile_form.screen';
 import planPage from './plan';
 
 const { fontColor, spacing } = theme.tokens;
@@ -34,8 +34,7 @@ function HomePage(): JSX.Element {
         <Panel flexDirection={'row'} alignItems={'center'} gap={spacing.md}>
           <Fragment>
             <Toggle on={enabled} onChange={setEnabled} />
-            {/* State-driven text needs maxLength to reserve room for its longest value. */}
-            <Text maxLength={20}>{`Auto-save: ${enabled ? '§aON' : '§cOFF'}`}</Text>
+            <Text width={100} maxLength={20}>{`Auto-save: ${enabled ? '§aON' : '§cOFF'}`}</Text>
           </Fragment>
         </Panel>
         <Checkbox label={'I agree to the terms'} on={accepted} onChange={setAccepted} />
@@ -56,7 +55,7 @@ function HomePage(): JSX.Element {
       </Card>
 
       <Link
-        screen={'Plan'}
+        route={'Plan'}
         testId={'starter-plan'}
         width={240}
         height={28}
@@ -69,7 +68,7 @@ function HomePage(): JSX.Element {
         <Text>{`${fontColor.default}See your plan ->`}</Text>
       </Link>
 
-      <Link screen={'Profile'} width={240} height={28} justifyContent={'center'} alignItems={'center'}>
+      <Link to={profileScreen} width={240} height={28} justifyContent={'center'} alignItems={'center'}>
         <Text>{`${fontColor.default}Open Profile Form ->`}</Text>
       </Link>
     </Panel>
@@ -83,17 +82,12 @@ const RootStack = createStackNavigator({
   screens: {
     Home: HomePage,
     Plan: planPage,
-    Profile: `${manifest.namespace}:profile_form`,
   },
 });
 
-type RootStackType = typeof RootStack;
-declare module '@bedrock-core/navigation' {
-  interface RootNavigator extends RootStackType {}
-}
 const Navigation = createStaticNavigation(RootStack);
 
 /** Home and Plan share local navigation; Profile opens its separately compiled native form. */
 export default function Home(): JSX.Element {
-  return <Screen><Panel width={300} height={340}><Navigation /></Panel></Screen>;
+  return <Screen><Panel width={'100%'} height={'100%'}><Navigation /></Panel></Screen>;
 }

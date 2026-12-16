@@ -1,6 +1,6 @@
 /** @jsxImportSource @bedrock-core/ui */
 import { world } from '@minecraft/server';
-import { Dropdown, Form, Input, Slider, Toggle } from '@bedrock-core/ui/ore-styled';
+import { Dropdown, Form, Input, Slider, Toggle } from '@bedrock-core/ore-styled';
 import { type JSX, Panel, Text } from '@bedrock-core/ui';
 import { back } from '@bedrock-core/ui/navigation';
 

@@ -72,7 +72,7 @@ __metadata:
   dependencies:
     "@bedrock-core/builder": "workspace:*"
   peerDependencies:
-    "@bedrock-core/builder": "*"
+    "@bedrock-core/builder": "* || ^1.0.0-beta.1"
   languageName: unknown
   linkType: soft
 
@@ -105,7 +105,7 @@ __metadata:
     react: "npm:18.3.1"
     typescript-native: "npm:typescript@7.1.0-beta"
   peerDependencies:
-    "@bedrock-core/builder": "*"
+    "@bedrock-core/builder": "* || ^1.0.0-beta.1"
   peerDependenciesMeta:
     "@bedrock-core/builder":
       optional: true
@@ -152,6 +152,7 @@ __metadata:
     fs-extra: "npm:^11.3.5"
     ora: "npm:^9.4.0"
     prompts: "npm:^2.4.2"
+    typescript: "npm:5.9.3"
     validate-npm-package-name: "npm:^7.0.2"
   bin:
     cli: ./dist/index.js

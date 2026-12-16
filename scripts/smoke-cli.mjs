@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { createRequire, stripTypeScriptTypes } from 'node:module';
+import { stripTypeScriptTypes } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -164,8 +164,8 @@ try {
     });
     Object.assign(pkg, json(packageFile));
 
-    assert.equal(json(join(project, 'config.json')).description, description);
-    assert.deepEqual(json(join(project, 'config.json')).authors, [author]);
+    assert.ok(existsSync(join(project, 'config.mts')));
+    assert.deepEqual(json(join(project, preset === 'resource' ? 'packs/RP/manifest.json' : 'packs/BP/manifest.json')).metadata.authors, [author]);
     assert.ok(existsSync(join(project, '.gitignore')), 'Packed template must restore .gitignore');
     assert.ok(existsSync(join(project, '.git')), 'The CLI must initialize a Git repository');
     assert.equal(run('git', ['rev-parse', '--is-inside-work-tree'], project, true).trim(), 'true');
@@ -204,15 +204,13 @@ try {
     if (preset !== 'full') {
       script('build');
       assert.ok(!existsSync(join(project, 'packs/BP/loot_tables')));
-      assert.equal(pkg.scripts['build:optimized'], 'bc-builder build config.json build-optimized && bc-bds optimize --packs build/production --out dist');
-      const require = createRequire(join(project, 'package.json'));
-      const { runBuild } = await import(pathToFileURL(require.resolve('@bedrock-core/builder/runner')));
-      // Pack conversion runs on Windows; Linux verifies the isolated production input.
-      const production = await runBuild({ configPath: join(project, 'config.json'), profile: 'build-optimized', logger: {} });
+      assert.equal(pkg.scripts['build:optimized'], 'bc-builder build --profile build-optimized && bc-bds optimize --packs build/production --out dist');
+      run(process.execPath, [join(project, 'node_modules/@bedrock-core/builder/dist/src/cli.js'), 'build', '--profile', 'build-optimized'], project);
       const input = join(project, 'build/production');
+      const pack = name + (preset === 'script' ? '_bp' : '_rp');
 
-      assert.deepEqual(readdirSync(input).sort(), Object.values(production.outputPaths).map(directory => directory.split(/[\\/]/).at(-1)).sort());
-      assert.ok(Object.values(production.outputPaths).every(directory => existsSync(join(directory, 'manifest.json'))));
+      assert.deepEqual(readdirSync(input), [pack]);
+      assert.ok(existsSync(join(input, pack, 'manifest.json')));
       assert.deepEqual(Object.keys(pkg.dependencies).filter(name => name.startsWith('@bedrock-core/')), []);
       let game;
 
@@ -294,14 +292,14 @@ try {
     script('lint');
     script('typecheck');
 
-    const localeFile = join(project, 'packs/BP/i18n/en_US.ts');
+    const localeFile = join(project, 'packs/RP/texts/en_US.ts');
     const localeJs = stripTypeScriptTypes(readFileSync(localeFile, 'utf8'));
     const locale = (await import(`data:text/javascript;base64,${Buffer.from(localeJs).toString('base64')}`)).default;
 
     assert.equal(locale.meta, undefined);
     assert.ok(locale.example.greeting.includes('{{name}}'));
-    assert.equal(json(join(project, 'config.json')).description, description);
-    assert.deepEqual(json(join(project, 'config.json')).authors, [author]);
+    assert.ok(existsSync(join(project, 'config.mts')));
+    assert.deepEqual(json(join(project, preset === 'resource' ? 'packs/RP/manifest.json' : 'packs/BP/manifest.json')).metadata.authors, [author]);
 
     const game = nativeTest(project, name);
 
@@ -312,7 +310,7 @@ try {
 
     assert.equal(refusal.status, 1, 'Existing projects must not be overwritten');
     assert.deepEqual(readdirSync(project).sort(), before);
-    assert.equal(json(join(project, 'config.json')).description, description);
+    assert.ok(existsSync(join(project, 'config.mts')));
     summary.projects.push({ manager, preset, project, uiVersion: version, renderVersion: renderPack.header.version, gametest: game, passed: true });
   }
 

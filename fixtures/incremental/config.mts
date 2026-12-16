@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { defineConfig, definePlugin } from '../../src/index.ts';
+import { defineConfig, definePlugin } from '@bedrock-core/builder';
 import { generator } from '@bedrock-core/builder-generator';
 import { label } from './shared/config.ts';
 
@@ -53,7 +53,7 @@ const hostInput = definePlugin({
   },
 });
 
-export default defineConfig({
+defineConfig({
   profiles: {
     default: {
       packs: {

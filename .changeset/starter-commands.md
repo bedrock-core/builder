@@ -2,4 +2,4 @@
 "@bedrock-core/cli": patch
 ---
 
-Register Config and Guides directly in the full starter. Script and resource presets generate their project files without a generated README.
+Declare each starter profile directly in `config.mts`. The full starter keeps Config settings in behavior pack scripts and imports screens and translations from the resource pack.

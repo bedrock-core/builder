@@ -23,6 +23,8 @@ test('template synchronization follows each owning package and keeps Navigation 
     ['builder/package.json', '0.1.0'],
     ['builder/packages/generator/package.json', '0.2.0'],
     ['builder/packages/bedrock-types/package.json', '26.50.5'],
+    ['ui/packages/ui-compiler/package.json', '0.5.0'],
+    ['server/packages/server-plugin/package.json', '0.1.1'],
     ['ui/package.json', '0.13.0'],
     ['ui/packages/navigation/package.json', '0.14.0'],
     ['ui/packages/ore-styled/package.json', '0.10.0'],
@@ -54,6 +56,8 @@ test('template synchronization follows each owning package and keeps Navigation 
   assert.equal(pkg.dependencies['@bedrock-core/ore-styled'], '0.10.0');
   assert.equal(pkg.dependencies['@bedrock-core/ui'], '0.13.0');
   assert.equal(pkg.dependencies['@bedrock-core/ui-runtime'], '0.13.1');
+  assert.equal(pkg.devDependencies['@bedrock-core/ui-compiler'], '0.5.0');
+  assert.equal(pkg.devDependencies['@bedrock-core/server-plugin'], '0.1.1');
   assert.equal(pkg.devDependencies.eslint, '^10.3.0');
   assert.equal(pkg.devDependencies['eslint-plugin-react-hooks'], '7.1.1');
   assert.equal(pkg.dependencies['@bedrock-core/config'], '^0.4.0');
@@ -100,10 +104,10 @@ test('Builder release versioning updates the starter without sibling repositorie
   const template = path.join(root, 'packages/cli/templates/bedrock-core/package.json');
 
   mkdirSync(path.dirname(template), { recursive: true });
-  writeFileSync(path.join(root, 'package.json'), JSON.stringify({ version: '0.1.2' }));
+  writeFileSync(path.join(root, 'package.json'), JSON.stringify({ version: '1.0.0-beta.1' }));
   mkdirSync(path.join(root, 'packages/generator'), { recursive: true });
   mkdirSync(path.join(root, 'packages/bedrock-types'), { recursive: true });
-  writeFileSync(path.join(root, 'packages/generator/package.json'), JSON.stringify({ version: '0.2.3' }));
+  writeFileSync(path.join(root, 'packages/generator/package.json'), JSON.stringify({ version: '1.0.0-beta.1' }));
   writeFileSync(path.join(root, 'packages/bedrock-types/package.json'), JSON.stringify({ version: '26.60.5' }));
   const original = {
     dependencies: { '@bedrock-core/ui': '0.14.0', '@bedrock-core/navigation': '0.13.1' },
@@ -112,11 +116,11 @@ test('Builder release versioning updates the starter without sibling repositorie
 
   writeFileSync(template, JSON.stringify(original));
 
-  assert.deepEqual(syncBuilderTemplate(root), { builderVersion: '0.1.2' });
+  assert.deepEqual(syncBuilderTemplate(root), { builderVersion: '1.0.0-beta.1' });
   const pkg = JSON.parse(readFileSync(template, 'utf8'));
 
-  assert.equal(pkg.devDependencies['@bedrock-core/builder'], '0.1.2');
-  assert.equal(pkg.devDependencies['@bedrock-core/builder-generator'], '0.2.3');
+  assert.equal(pkg.devDependencies['@bedrock-core/builder'], '1.0.0-beta.1');
+  assert.equal(pkg.devDependencies['@bedrock-core/builder-generator'], '1.0.0-beta.1');
   assert.equal(pkg.devDependencies['@bedrock-core/bedrock-types'], '~26.60.5');
   assert.equal(pkg.devDependencies.typescript, original.devDependencies.typescript);
   assert.deepEqual(pkg.dependencies, original.dependencies);

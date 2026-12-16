@@ -3,7 +3,7 @@
   "namespace": "node_filter_example",
   "header": {
     "name": "Node filter example",
-    "description": "Resource pack generated with a Regolith Node filter",
+    "description": "Resource pack generated with a Builder plugin",
     "uuid": "195079bf-dd85-4c9f-a07a-be82980516b9",
     "version": "1.0.0",
     "min_engine_version": "1.26.50"

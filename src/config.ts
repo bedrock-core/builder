@@ -6,7 +6,8 @@ import { dirname, extname, isAbsolute, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { digest } from './cache.ts';
 import type { ObserveFiles } from './cache.ts';
-import type { BuildPlugin, Profile, ProjectConfig, ScriptOptions } from './index.ts';
+import { readDefinition } from './definition.ts';
+import type { BuildPlugin, Profile, ScriptOptions } from './index.ts';
 
 export interface ResolvedConfig {
   path: string;
@@ -31,7 +32,7 @@ export async function resolveConfig(configPath?: string, selectedProfile?: strin
   }
 
   track?.(path);
-  const config: ProjectConfig = (await import(pathToFileURL(path).href)).default;
+  const config = await readDefinition(pathToFileURL(path).href, path);
 
   if (!config || typeof config !== 'object' || !config.profiles || typeof config.profiles !== 'object' || Array.isArray(config.profiles)) {
     throw new Error('Expected a configuration object with profiles: ' + path);
@@ -98,6 +99,18 @@ export async function resolveConfig(configPath?: string, selectedProfile?: strin
     throw new Error('plugins must be an array in profile ' + profile);
   }
 
+  for (const plugin of settings.plugins ?? []) {
+    if (!plugin || typeof plugin !== 'object' || 'module' in plugin) {
+      throw new Error('Import each plugin and list the plugin instance in profile ' + profile);
+    }
+
+    if ('plugin' in plugin || 'packs' in plugin || 'include' in plugin) {
+      throw new Error('List the plugin directly in the profile. Plugin eligibility is defined by the plugin.');
+    }
+
+    validatePlugin(plugin);
+  }
+
   const concurrency = settings.concurrency ?? Math.min(availableParallelism(), 4);
 
   if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 0xffff_ffff) {
@@ -158,40 +171,28 @@ async function discoverConfig(): Promise<string> {
   return matches[0];
 }
 
-export async function loadPlugin(entry: ResolvedConfig['plugins'][number], config: ResolvedConfig,
-  track?: (file: string) => void, resolveFrom?: string): Promise<BuildPlugin> {
-  if (!entry || typeof entry !== 'object') {
-    throw new Error('Expected a Builder plugin or plugin module descriptor');
-  }
-
-  if ('plugin' in entry || 'packs' in entry || 'include' in entry || ('module' in entry && 'when' in entry)) {
-    throw new Error('List the plugin directly in the profile. Plugin eligibility is defined by the plugin.');
-  }
-
-  let plugin: BuildPlugin;
-
-  if ('module' in entry) {
-    if (typeof entry.module !== 'string' || entry.module.startsWith('node:')) {
-      throw new Error('Invalid Builder plugin module');
-    }
-
-    const { module } = entry;
-    const base = resolveFrom === undefined ? config.path : fileURLToPath(resolveFrom);
-    const filename = module.startsWith('.') || isAbsolute(module)
-      ? resolve(dirname(base), module)
-      : createRequire(base).resolve(module);
-
-    track?.(filename);
-    const exported: BuildPlugin | ((options?: unknown) => BuildPlugin | Promise<BuildPlugin>) = (await import(pathToFileURL(filename).href)).default;
-
-    plugin = typeof exported === 'function' ? await exported(entry.options) : exported;
-  } else {
-    plugin = entry;
-  }
-
-  if (!plugin || !plugin.name || typeof plugin.setup !== 'function') {
+function validatePlugin(plugin: BuildPlugin): void {
+  if (!plugin || typeof plugin.name !== 'string' || !plugin.name || typeof plugin.setup !== 'function') {
     throw new Error('Expected a Builder plugin with name and setup');
   }
+}
+
+export async function loadRequirement(module: string, config: ResolvedConfig,
+  track: (file: string) => void, resolveFrom?: string): Promise<BuildPlugin> {
+  if (typeof module !== 'string' || module.startsWith('node:')) {
+    throw new Error('Invalid Builder plugin module');
+  }
+
+  const base = resolveFrom === undefined ? config.path : fileURLToPath(resolveFrom);
+  const filename = module.startsWith('.') || isAbsolute(module)
+    ? resolve(dirname(base), module)
+    : createRequire(base).resolve(module);
+
+  track(filename);
+  const exported: BuildPlugin | (() => BuildPlugin | Promise<BuildPlugin>) = (await import(pathToFileURL(filename).href)).default;
+  const plugin = typeof exported === 'function' ? await exported() : exported;
+
+  validatePlugin(plugin);
 
   return plugin;
 }

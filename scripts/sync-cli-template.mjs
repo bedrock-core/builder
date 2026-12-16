@@ -8,9 +8,9 @@ const save = (file, value) => writeFileSync(file, JSON.stringify(value, null, '\
 
 function builderVersions(root) {
   return {
-    '@bedrock-core/builder': read(resolve(root, 'package.json')).version.split('-')[0],
-    '@bedrock-core/builder-generator': read(resolve(root, 'packages/generator/package.json')).version.split('-')[0],
-    '@bedrock-core/bedrock-types': '~' + read(resolve(root, 'packages/bedrock-types/package.json')).version.split('-')[0],
+    '@bedrock-core/builder': read(resolve(root, 'package.json')).version,
+    '@bedrock-core/builder-generator': read(resolve(root, 'packages/generator/package.json')).version,
+    '@bedrock-core/bedrock-types': '~' + read(resolve(root, 'packages/bedrock-types/package.json')).version,
   };
 }
 
@@ -32,7 +32,7 @@ export function syncCliTemplate(root = repository, uiRoot = resolve(root, '../ui
   const template = resolve(root, 'packages/cli/templates/bedrock-core');
   const ui = read(resolve(uiRoot, 'package.json'));
   const uiVersion = ui.version;
-  const builderVersion = read(resolve(root, 'package.json')).version.split('-')[0];
+  const builderVersion = read(resolve(root, 'package.json')).version;
   const render = read(resolve(uiRoot, 'packages/resource-pack/packs/RP/manifest.json'));
   const navigationVersion = read(resolve(uiRoot, 'packages/navigation/package.json')).version;
   const packageFile = resolve(template, 'package.json');
@@ -70,6 +70,8 @@ export function syncCliTemplate(root = repository, uiRoot = resolve(root, '../ui
 
   pkg.dependencies['@bedrock-core/navigation'] = navigationVersion;
   Object.assign(pkg.devDependencies, builderVersions(root));
+  pkg.devDependencies['@bedrock-core/server-plugin'] = read(resolve(root, '../server/packages/server-plugin/package.json')).version;
+  pkg.devDependencies['@bedrock-core/ui-compiler'] = read(resolve(uiRoot, 'packages/ui-compiler/package.json')).version;
   const runnerVersion = read(resolve(root, '../bds-runner/package.json')).version;
   const hasHostedSchema = /^[1-9]\d*\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:\+[0-9A-Za-z.-]+)?$/.test(runnerVersion);
   const runnerConfigFile = resolve(template, 'bds-runner.json');
