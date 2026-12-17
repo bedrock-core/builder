@@ -140,6 +140,15 @@ impl StagedPublication {
     }
 
     #[napi]
+    pub fn seal(&mut self) -> Result<()> {
+        self.output
+            .as_mut()
+            .ok_or_else(|| Error::from_reason("Build snapshot is no longer staged"))?
+            .seal()
+            .map_err(Error::from_reason)
+    }
+
+    #[napi]
     pub fn stage_targets(&mut self) -> Result<()> {
         self.output
             .as_mut()

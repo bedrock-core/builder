@@ -52,7 +52,7 @@ export async function readManifestSources(files: readonly { file: string; tsconf
       };
       const cache = new BuildCache(project, false, () => undefined, observe ?? (() => {}));
       const compiler = new Compiler(project, [pack], new Map(), [], new Map(), new Map(), cache,
-        new ModuleTransforms(project, 'default', undefined, [], cache));
+        new ModuleTransforms('default', undefined, [], cache));
 
       environment = { pack, compiler };
       compilers.set(project, environment);

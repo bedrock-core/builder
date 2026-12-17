@@ -9,7 +9,7 @@ type BuildResult = Awaited<ReturnType<typeof build>>;
 const main = 'script:gameplay:scripts/main.ts';
 const other = 'script:gameplay:scripts/other.ts';
 const independent = 'script:gameplay:scripts/independent.ts';
-const template = 'files:gameplay:module-fixture:0/templates/content.ts';
+const template = 'files:gameplay:module-fixture:0';
 
 function compile(root: string, ...args: string[]) {
   const result = run(root, 'build', ...args);

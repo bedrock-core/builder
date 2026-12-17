@@ -26,8 +26,18 @@ export const javascript = { parseSync, Visitor, RolldownMagicString };
 
 export interface ScopedHook {
   plugin: Plugin;
+  index?: number;
   packs?: readonly string[];
   target: 'runtime' | 'build-time';
+}
+
+// Resolve reserved imports and generated modules before user hooks in every order group.
+function hostPlugins(...plugins: Plugin[]): Plugin[] {
+  return plugins.map(plugin => ({
+    ...plugin,
+    ...(typeof plugin.resolveId === 'function' ? { resolveId: { order: 'pre' as const, handler: plugin.resolveId } } : {}),
+    ...(typeof plugin.load === 'function' ? { load: { order: 'pre' as const, handler: plugin.load } } : {}),
+  }));
 }
 
 export function sourceKey(file: string): string {
@@ -46,6 +56,7 @@ export class Compiler {
   readonly #project: string;
   readonly #packScripts: ReadonlyMap<string, ScriptOptions>;
   readonly #hooks: readonly ScopedHook[];
+  readonly #indices = new Map<Plugin, number>();
   readonly #nativeModules: Set<string>;
   readonly #overlay: ReadonlyMap<string, string>;
   readonly #artifacts: ReadonlyMap<string, JsonArtifactModule>;
@@ -59,6 +70,11 @@ export class Compiler {
     this.#project = project;
     this.#packScripts = packScripts;
     this.#hooks = hooks;
+
+    for (const hook of hooks) {
+      this.#indices.set(hook.plugin, hook.index ?? Number.MAX_SAFE_INTEGER);
+    }
+
     this.#overlay = overlay;
     this.#artifacts = artifacts;
     this.#cache = cache;
@@ -122,7 +138,7 @@ export class Compiler {
       platform: 'neutral',
       external: source => declaredModules.has(source),
       resolve: { mainFields: ['module', 'main'], extensions },
-      plugins: [{
+      plugins: [...hostPlugins({
         name: 'bedrock-core-builder:runtime-imports',
         transform(code, id) {
           if (!beforeEntry.length || !isAbsolute(id) || sourceKey(id) !== entryId) {
@@ -148,8 +164,8 @@ export class Compiler {
 
           return null;
         },
-      }, this.#generated(pack, virtual, trace), this.#files(inputs, trace, generatedImports),
-      ...this.#modules.plugins(pack, 'runtime', rules, trace, emissions), ...hooks],
+      }, this.#generated(pack, virtual, trace), this.#files(inputs, trace, generatedImports)),
+      ...this.#ordered(pack, 'runtime', rules, trace, emissions, hooks)],
     });
 
     try {
@@ -258,7 +274,7 @@ export class Compiler {
       platform: 'node',
       resolve: { alias: options.aliases, extensions },
       transform: { inject: options.inject },
-      plugins: [{
+      plugins: [...hostPlugins({
         name: 'bedrock-core-builder:build-time-imports',
         generateBundle() {
           if (!modules) {
@@ -328,8 +344,8 @@ export class Compiler {
 
           return null;
         },
-      }, this.#generated(pack, this.#virtual.get(pack.id) ?? new Map(), trace), this.#files(inputs, trace, options.generatedImports, options.aliases),
-      ...this.#modules.plugins(pack, 'build-time', rules, trace, emissions), ...hooks],
+      }, this.#generated(pack, this.#virtual.get(pack.id) ?? new Map(), trace), this.#files(inputs, trace, options.generatedImports, options.aliases)),
+      ...this.#ordered(pack, 'build-time', rules, trace, emissions, hooks)],
     });
 
     try {
@@ -434,7 +450,7 @@ export class Compiler {
           trace.value('overlay', key, value);
 
           if (value !== undefined) {
-            return { code: value, moduleType: 'json' };
+            return jsonExtension.test(id) ? { code: value, moduleType: 'json' } : { code: value };
           }
 
           await Promise.all([trace.file(id), observeModuleAncestors(trace, id)]);
@@ -462,6 +478,15 @@ export class Compiler {
         }
       },
     };
+  }
+
+  #ordered(pack: Pack, target: ScopedHook['target'], rules: readonly RegisteredModuleRule[], trace: InputTrace,
+    emissions: ModuleEmission[], hooks: readonly Plugin[]) {
+    const modules = this.#modules.plugins(pack, target, rules, trace, emissions);
+
+    return [...modules.map((plugin, i) => ({ plugin, index: rules[i].index ?? 0 })),
+      ...hooks.map(plugin => ({ plugin, index: this.#indices.get(plugin) ?? Number.MAX_SAFE_INTEGER }))]
+      .sort((a, b) => a.index - b.index).map(entry => entry.plugin);
   }
 
   #plugins(pack: Pack, target: ScopedHook['target']): Plugin[] {

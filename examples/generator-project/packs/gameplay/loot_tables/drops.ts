@@ -2,7 +2,7 @@ import type { LootTableDocument } from '@bedrock-core/bedrock-types';
 import type { ManyTemplate } from '@bedrock-core/builder-generator/templates';
 
 import drops from '../../../shared/drops.json' with { type: 'json' };
-import { createLootTable } from '../../../shared/loot.ts';
+import { createLootTable } from '../../../shared/loot';
 
 type Drop = { id: string; item: string };
 

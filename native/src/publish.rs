@@ -1,6 +1,7 @@
 use crate::{GeneratedFile, SourceCopy, identity, relative, within};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File, OpenOptions};
+use std::hash::{DefaultHasher, Hasher};
 use std::io::{Read, Seek, Write};
 use std::path::{Path, PathBuf};
 use tempfile::TempDir;
@@ -23,6 +24,7 @@ pub struct Publication {
     root: PathBuf,
     targets: Vec<(PublicationTarget, PathBuf, PathBuf)>,
     staged: Vec<StagedTarget>,
+    sealed: Option<BTreeMap<PathBuf, Option<u64>>>,
 }
 
 struct Destination {
@@ -134,10 +136,51 @@ pub fn stage(
         root,
         targets,
         staged: Vec::new(),
+        sealed: None,
     })
 }
 
+// Check the bytes actually staged, including normalized JSON and copied assets.
+// Stream large files and use the same chunk boundaries for both passes.
+fn inventory(root: &Path) -> Result<BTreeMap<PathBuf, Option<u64>>, String> {
+    let mut files = BTreeMap::new();
+    let mut buffer = vec![0; 65536];
+    for entry in walkdir::WalkDir::new(root).follow_root_links(false) {
+        let entry = entry.map_err(|error| error.to_string())?;
+        let path = entry.path();
+        let fingerprint = if entry.file_type().is_dir() {
+            None
+        } else if entry.file_type().is_file() {
+            let mut input =
+                File::open(path).map_err(|error| format!("{}: {error}", path.display()))?;
+            let mut remaining = input.metadata().map_err(|error| error.to_string())?.len();
+            let mut hash = DefaultHasher::new();
+            while remaining != 0 {
+                let length = remaining.min(buffer.len() as u64) as usize;
+                input
+                    .read_exact(&mut buffer[..length])
+                    .map_err(|error| format!("{}: {error}", path.display()))?;
+                hash.write(&buffer[..length]);
+                remaining -= length as u64;
+            }
+            Some(hash.finish())
+        } else {
+            return Err(format!(
+                "Invalid file in staged snapshot: {}",
+                path.display()
+            ));
+        };
+        files.insert(path.strip_prefix(root).unwrap().to_path_buf(), fingerprint);
+    }
+    Ok(files)
+}
+
 impl Publication {
+    pub fn seal(&mut self) -> Result<(), String> {
+        self.sealed = Some(inventory(&self.directory())?);
+        Ok(())
+    }
+
     pub fn directory(&self) -> PathBuf {
         self.temp.path().join("next")
     }
@@ -160,6 +203,19 @@ impl Publication {
 
     pub fn stage_targets(&mut self) -> Result<(), String> {
         let snapshot = self.directory();
+        if let Some(expected) = self.sealed.take() {
+            let actual = inventory(&snapshot)?;
+            if let Some(path) = expected
+                .keys()
+                .chain(actual.keys())
+                .find(|path| expected.get(*path) != actual.get(*path))
+            {
+                return Err(format!(
+                    "Validation changed staged output: {}",
+                    path.display()
+                ));
+            }
+        }
         for (target, path, lock) in std::mem::take(&mut self.targets) {
             let parent = path.parent().unwrap();
             fs::create_dir_all(parent).map_err(|error| format!("{}: {error}", parent.display()))?;

@@ -1,12 +1,15 @@
 import type { ResolvedConfig } from './config.ts';
-import type { FileJobOptions, FileRef, FileRule } from './index.ts';
+import type { BuildPackOptions, PackArtifacts, FileRef } from './index.ts';
 import { native } from './native.ts';
 import type { Pack, ScriptEntry } from './native.ts';
 
 export interface RegisteredRule {
   name: string;
   packs: readonly string[];
-  rule: FileRule;
+  rule: BuildPackOptions;
+  project?: { include: readonly string[]; exclude: readonly string[] };
+  schedule?: PackArtifacts | ((pack: Pack) => PackArtifacts);
+  select(files: readonly FileRef[]): readonly FileRef[];
 }
 
 interface JobSpec {
@@ -22,6 +25,7 @@ interface JobSpec {
 
 export type FileJob = JobSpec & {
   kind: 'files';
+  ruleIndex: number;
   pack: Pack;
   rule: RegisteredRule;
   files: FileRef[];
@@ -45,53 +49,34 @@ export function prepareJobs(
 ) {
   const jobs: BuildJob[] = [{ id: 'manifest', kind: 'manifest', exclusive: true }];
   const fileJobs: FileJob[] = [];
-  const previousClaimant = new Map<string, string>();
-  let barrier = 'manifest';
-  const afterBarrier: string[] = [];
 
   for (const pack of packs) {
     const entries = new Set(pack.entries.map(entry => entry.source));
+    let barrier = 'manifest';
 
     rules.forEach((registration, index) => {
+      if (!registration.packs.includes(pack.id)) {
+        return;
+      }
+
       const files = match(pack, registration).filter(file => !entries.has(file.path));
 
-      if (!files.length) {
+      if (!files.length && registration.rule.filter?.id !== undefined) {
         return;
       }
 
       const id = 'files:' + pack.id + ':' + registration.name + ':' + index;
-      const selection = registration.rule.schedule;
-      const options: FileJobOptions | undefined = typeof selection === 'function' ? selection(pack) : selection;
-      const after = new Set([barrier]);
-
-      for (const file of files) {
-        const previous = previousClaimant.get(file.absolutePath);
-
-        if (previous !== undefined) {
-          after.add(previous);
-        }
-
-        if (registration.rule.consume !== false) {
-          previousClaimant.set(file.absolutePath, id);
-        }
-      }
-
-      // Rules with implicit dependencies keep their position in the file traversal.
-      if (options === undefined) {
-        afterBarrier.forEach(job => after.add(job));
-        barrier = id;
-        afterBarrier.length = 0;
-      } else {
-        afterBarrier.push(id);
-      }
+      const selection = registration.schedule;
+      const options = typeof selection === 'function' ? selection(pack) : selection;
 
       const job: FileJob = {
-        id, kind: 'files', pack, rule: registration, files,
-        after: [...after], requires: options?.requires, imports: options?.imports, importPrefixes: options?.importPrefixes,
+        id, kind: 'files', ruleIndex: index, pack, rule: registration, files,
+        after: [barrier], requires: options?.requires, imports: options?.imports, importPrefixes: options?.importPrefixes,
         produces: options?.produces, producesPrefixes: options?.producesPrefixes,
-        exclusive: options?.parallel !== true || hasCompilerHooks(pack, 'build-time'),
+        exclusive: hasCompilerHooks(pack, 'build-time'),
       };
 
+      barrier = job.id;
       jobs.push(job);
       fileJobs.push(job);
     });
@@ -117,18 +102,10 @@ export function prepareJobs(
 
   jobs.push({ id: 'publish', kind: 'publish', after: jobs.map(job => job.id), exclusive: true });
 
-  const declared = fileJobs.flatMap(job => job.produces ?? []);
-
-  for (const job of fileJobs) {
-    if (job.importPrefixes?.length) {
-      const picked = declared.filter(id => job.importPrefixes!.some(prefix => id.startsWith(prefix)));
-
-      job.imports = [...new Set([...job.imports ?? [], ...picked])];
-    }
-  }
-
   const descriptions = jobs.map(job => ({
     id: job.id, after: job.after, requires: job.requires, imports: job.imports,
+    ruleIndex: job.kind === 'files' ? job.ruleIndex : undefined, importPrefixes: job.importPrefixes,
+    order: job.kind === 'files' ? job.rule.rule.order : undefined,
     produces: job.produces, producesPrefixes: job.producesPrefixes, exclusive: job.exclusive,
   }));
   const schedule = JSON.parse(native.planJobs(JSON.stringify(descriptions), config.concurrency)) as GraphPlan;
@@ -142,7 +119,8 @@ export function prepareJobs(
       jobs: jobs.map(job => ({
         id: job.id, kind: job.kind,
         ...(job.kind === 'files'
-          ? { pack: job.pack.id, inputs: job.files.map(file => file.path) }
+          ? { pack: job.pack.id, plugin: job.rule.name, inputs: job.files.map(file => file.path),
+              hook: 'buildPack', order: job.rule.rule.order ?? null }
           : job.kind === 'script' ? { pack: job.pack.id, inputs: [job.entry.source] } : {}),
         dependencies: schedule.dependencies[job.id],
         produces: job.produces,

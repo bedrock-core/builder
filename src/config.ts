@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
-import { createRequire, registerHooks, stripTypeScriptTypes } from 'node:module';
+import { registerHooks, stripTypeScriptTypes } from 'node:module';
 import { availableParallelism } from 'node:os';
-import { dirname, extname, isAbsolute, resolve, sep } from 'node:path';
+import { dirname, extname, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { digest } from './cache.ts';
 import type { ObserveFiles } from './cache.ts';
@@ -172,29 +172,21 @@ async function discoverConfig(): Promise<string> {
 }
 
 function validatePlugin(plugin: BuildPlugin): void {
-  if (!plugin || typeof plugin.name !== 'string' || !plugin.name || typeof plugin.setup !== 'function') {
-    throw new Error('Expected a Builder plugin with name and setup');
-  }
-}
-
-export async function loadRequirement(module: string, config: ResolvedConfig,
-  track: (file: string) => void, resolveFrom?: string): Promise<BuildPlugin> {
-  if (typeof module !== 'string' || module.startsWith('node:')) {
-    throw new Error('Invalid Builder plugin module');
+  if (!plugin || typeof plugin.name !== 'string' || !plugin.name.trim()
+    || 'setup' in plugin
+    || !['configResolved', 'buildStart', 'transformFile', 'buildPack', 'resolveId', 'load', 'transform', 'rolldown',
+      'finalize', 'buildEnd', 'generatePack', 'validatePack', 'validatePackSet', 'writePack', 'closeBuilder', 'outputDirectory']
+      .some(key => key in plugin)) {
+    throw new Error('Expected a named Builder plugin with a hook');
   }
 
-  const base = resolveFrom === undefined ? config.path : fileURLToPath(resolveFrom);
-  const filename = module.startsWith('.') || isAbsolute(module)
-    ? resolve(dirname(base), module)
-    : createRequire(base).resolve(module);
+  const { requires } = plugin;
 
-  track(filename);
-  const exported: BuildPlugin | (() => BuildPlugin | Promise<BuildPlugin>) = (await import(pathToFileURL(filename).href)).default;
-  const plugin = typeof exported === 'function' ? await exported() : exported;
-
-  validatePlugin(plugin);
-
-  return plugin;
+  if (requires !== undefined && (!requires || typeof requires !== 'object' || Array.isArray(requires)
+    || Object.entries(requires).some(([key, names]) => !['before', 'after'].includes(key)
+      || !Array.isArray(names) || names.some(name => typeof name !== 'string' || !name.trim())))) {
+    throw new Error('Invalid requirements for ' + plugin.name + '. Use requires.before or requires.after with plugin names and import each plugin explicitly.');
+  }
 }
 
 export function trackConfigInputs(cache: boolean, observe?: ObserveFiles) {

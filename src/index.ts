@@ -1,4 +1,4 @@
-import type { Plugin as RolldownPlugin, RolldownMagicString, TransformResult, rolldown } from 'rolldown';
+import type { ModuleType, Plugin as RolldownPlugin, RolldownMagicString, TransformResult, rolldown } from 'rolldown';
 import type { parseSync, Visitor } from 'rolldown/utils';
 
 export type { ESTree } from 'rolldown/utils';
@@ -110,7 +110,8 @@ export interface FileContext {
   evaluate(file: FileRef, options?: { export?: string }): Promise<JsonValue>;
   evaluateModule(file: FileRef, options?: ModuleEvaluationOptions): Promise<ModuleEvaluation>;
   /** Persist derived data identified by a complete plugin content key. */
-  reuse<T>(name: string, key: unknown, compute: (watchFile: (path: string) => Promise<void>) => T | Promise<T>): Promise<T>;
+  reuse<T>(name: string, key: unknown, compute: (watchFile: (path: string) => Promise<void>, context: FileContext) => T | Promise<T>): Promise<T>;
+  /** Omit these absolute source paths from the copied output. */
   consume(files: readonly string[]): void;
 }
 
@@ -130,47 +131,46 @@ export interface ModuleEvaluationOptions {
   tsconfig?: string;
 }
 
-export interface FileJobOptions {
+export interface PackArtifacts {
   requires?: readonly string[];
   imports?: readonly string[];
-  /** Import the exact outputs declared by producers under these prefixes. */
+  /** Collect matching IDs emitted by earlier producers, including dynamically named outputs. */
   importPrefixes?: readonly string[];
   produces?: readonly string[];
   producesPrefixes?: readonly string[];
-  /** Independent rules can opt in to running alongside other ready jobs. */
-  parallel?: boolean;
 }
 
 /** Match a resolved pack using its manifest metadata and files. */
 export type PackCondition = (pack: PackInfo) => boolean;
 
 export interface PackSelection {
+  filter?: PackFilter;
   when?: PackCondition;
 }
 
-export interface CompilerPackSelection extends PackSelection {
-  /** Also register in contexts for direct manifest dependencies and dependents of selected owners. */
-  includeLinked?: boolean;
+export type HookOrder = 'pre' | 'post' | null;
+export type HookPattern = string | RegExp | readonly (string | RegExp)[];
+
+export interface PackFilter {
+  kind?: PackInfo['kind'];
+  /** Match pack-relative paths. Exclusions take precedence. */
+  id?: HookPattern | { include?: HookPattern; exclude?: HookPattern };
 }
 
-export interface FileRule extends PackSelection {
-  /** Include manifest sources as read-only inputs for pack-wide producers. */
-  readManifests?: boolean;
-  include: Pattern;
-  /** Transform all matching files in one call, with the first file as the anchor. */
-  batch?: boolean;
-  schedule?: FileJobOptions | ((pack: PackInfo) => FileJobOptions);
-  /** Version and option key for a deterministic transform using observed inputs. */
-  cache?: string;
+export type BuildPackHandler = (this: FileContext, pack: PackInfo) => Artifact[] | void | Promise<Artifact[] | void>;
+
+export interface BuildPackOptions extends PackSelection {
+  /** Resolve ID globs relative to the project and check that all matches belong to packs. */
   projectRelative?: boolean;
-  requirePackInputs?: boolean;
-  exclude?: Pattern;
-  /** Claim and replace regular JSON at the rule's generated destinations. */
-  replaceJson?: boolean;
-  /** A successful transform claims its source file by default. */
-  consume?: boolean;
-  transform(file: FileRef, context: FileContext): Artifact[] | undefined | Promise<Artifact[] | undefined>;
+  /** Also expose manifest sources as read-only evaluation anchors. */
+  readManifests?: boolean;
+  order?: HookOrder;
+  artifacts?: PackArtifacts | ((pack: PackInfo) => PackArtifacts);
+  cache?: string;
+  handler: BuildPackHandler;
 }
+
+export type BuildPackHook = BuildPackHandler | BuildPackOptions;
 
 export interface ModuleContext {
   readonly pack: PackInfo;
@@ -179,18 +179,6 @@ export interface ModuleContext {
   emit(artifact: FileArtifact): void;
   readJson(path: string): Promise<JsonValue>;
   watchFile(path: string): Promise<void>;
-}
-
-export interface ModuleRule extends CompilerPackSelection {
-  /** Match paths relative to a library directory, including linked workspace packages. */
-  root?: string;
-  include: Pattern;
-  exclude?: Pattern;
-  projectRelative?: boolean;
-  target?: 'runtime' | 'build-time';
-  /** Version and option key for a deterministic transform using observed inputs. */
-  cache?: string;
-  transform(code: string, file: FileRef, context: ModuleContext): TransformResult | Promise<TransformResult>;
 }
 
 export interface PackOutputContext {
@@ -229,7 +217,10 @@ export interface BuildOutputContext {
   reuse<T>(key: unknown, compute: (watchInput: (path: string, kind?: 'file' | 'path') => Promise<void>) => T | Promise<T>): Promise<T>;
 }
 
-export interface PluginApi {
+export interface PluginContext {
+  readonly profile: string;
+  info(message: string): void;
+  observe(paths: readonly string[]): void;
   /** JavaScript AST and source editing from Builder's Rolldown version. */
   readonly javascript: {
     parseSync: typeof parseSync;
@@ -244,31 +235,88 @@ export interface PluginApi {
   readonly packs: readonly PackInfo[];
   /** Owners matching the plugin and its config entry. Direct links are available through packs. */
   readonly selectedPacks: readonly PackInfo[];
-  module(rule: ModuleRule): void;
-  file(rule: FileRule): void;
-  /** Finish pack outputs after file rules and before runtime entries are compiled. */
-  finalize(run: (context: PackOutputContext & { readonly pack: PackInfo }) => void | Promise<void>, selection?: PackSelection): void;
-  /** Publish additional files to an exact directory, absolute or relative to the project. */
-  outputDirectory(directory: string, produce: (context: BuildOutputContext) => readonly BuildOutputFile[] | Promise<readonly BuildOutputFile[]>): void;
-  /** Check each selected pack after staging and before publication. */
-  validate(run: (context: StagedPackContext) => void | Promise<void>, selection?: PackSelection): void;
-  /** Check relationships across the selected staged packs. */
-  validatePackSet(run: (context: StagedPackSetContext) => void | Promise<void>, selection?: PackSelection): void;
-  rolldown(plugin: RolldownPlugin, options?: CompilerPackSelection & { target?: 'runtime' | 'build-time' }): void;
-  /** Observe inputs read during setup for watch mode. */
-  observe(paths: readonly string[]): void;
 }
 
-export interface BuildPlugin extends PackSelection {
-  /** Required integrations inherit the owner selection. Explicit config entries control their own selection. */
-  requires?: readonly ({
-    name: string;
-    module: string;
-    /** Module URL used as the dependency's resolution base. Defaults to the project config. */
-    resolveFrom?: string;
-  } & CompilerPackSelection)[];
+type AsyncResult<T> = T | Promise<T>;
+type Hooks<T> = T | readonly T[];
+type Hook<F, Options = object> = F | ({ order?: HookOrder; handler: F } & Options);
+type Ordered<F, Options = object> = Hooks<Hook<F, Options>>;
+type PackScope = { filter?: Pick<PackFilter, 'kind'>; when?: PackCondition };
+type Stage<C> = (this: C, context: C) => AsyncResult<void>;
+type PackStage<C> = Ordered<Stage<C>, PackScope>;
+type ScriptHook = 'resolveId' | 'load' | 'transform';
+type ScriptOptionsFor<K extends ScriptHook> = Extract<NonNullable<RolldownPlugin[K]>, { handler: unknown }>;
+type ScriptFilter<K extends ScriptHook> = Omit<Exclude<NonNullable<ScriptOptionsFor<K>['filter']>, unknown[]>, 'moduleType'>
+  & (K extends 'transform' ? { moduleType?: ModuleType | ModuleType[] } : object) & {
+    kind?: PackInfo['kind'];
+    target?: 'runtime' | 'build-time';
+  };
+type ScriptHandler<K extends ScriptHook> = ScriptOptionsFor<K>['handler'];
+export type TransformHandler = (this: ThisParameterType<ScriptHandler<'transform'>>, code: string, id: string,
+  context: ModuleContext & Parameters<ScriptHandler<'transform'>>[2]) => AsyncResult<TransformResult>;
+export interface ScriptHookOptions<K extends ScriptHook> {
+  order?: HookOrder;
+  filter?: ScriptFilter<K>;
+  includeLinked?: boolean;
+  when?: PackCondition;
+  handler: K extends 'transform' ? TransformHandler : ScriptHandler<K>;
+}
+export type TransformOptions = ScriptHookOptions<'transform'> & { cache?: string };
+
+export interface TransformFileContext extends PluginContext {
+  readonly pack: PackInfo;
+  readonly file: FileRef;
+}
+
+export interface GeneratePackContext {
+  readonly pack: PackInfo;
+  readonly files: readonly string[];
+  read(path: string): Promise<Uint8Array>;
+  emit(path: string, content: string | Uint8Array): void;
+  replace(path: string, content: string | Uint8Array): void;
+  remove(path: string): void;
+}
+
+export interface PublishedPackContext {
+  readonly pack: PackInfo;
+  readonly directory: string;
+}
+
+export type FinalizeHook = Hook<Stage<PackOutputContext & { readonly pack: PackInfo }>, PackScope>;
+export interface RolldownHook {
+  plugin: RolldownPlugin;
+  filter?: { kind?: PackInfo['kind']; target?: 'runtime' | 'build-time' };
+  includeLinked?: boolean;
+  when?: PackCondition;
+}
+
+export interface BuildHooks {
+  buildStart?: Ordered<Stage<PluginContext>>;
+  transformFile?: Ordered<(this: TransformFileContext, content: string, id: string) => AsyncResult<string | null | void>, PackSelection>;
+  buildPack?: Hooks<BuildPackHook>;
+  resolveId?: Hooks<ScriptHandler<'resolveId'> | ScriptHookOptions<'resolveId'>>;
+  load?: Hooks<ScriptHandler<'load'> | ScriptHookOptions<'load'>>;
+  transform?: Hooks<TransformHandler | TransformOptions>;
+  rolldown?: Hooks<RolldownHook>;
+  finalize?: Hooks<FinalizeHook>;
+  buildEnd?: Ordered<(this: PluginContext, error?: Error) => AsyncResult<void>>;
+  generatePack?: PackStage<GeneratePackContext>;
+  validatePack?: PackStage<StagedPackContext>;
+  validatePackSet?: PackStage<StagedPackSetContext>;
+  writePack?: PackStage<PublishedPackContext>;
+  closeBuilder?: Ordered<Stage<PluginContext>>;
+  outputDirectory?: Hooks<{ directory: string; produce(context: BuildOutputContext): AsyncResult<readonly BuildOutputFile[]> }>;
+}
+
+export interface BuildPlugin extends PackSelection, BuildHooks {
+  /** Return hooks that depend on the resolved project, scoped to this build. */
+  configResolved?: Ordered<(this: PluginContext, context: PluginContext) => AsyncResult<BuildHooks | void>>;
+  /** Required plugins must cover the same pack and occupy the specified position in the profile. */
+  requires?: {
+    before?: readonly string[];
+    after?: readonly string[];
+  };
   name: string;
-  setup(api: PluginApi): void | Promise<void>;
 }
 
 export interface ScriptOptions {

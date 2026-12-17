@@ -15,7 +15,7 @@ export function createModuleEvaluator(root: string, dependencyRoot = root): File
     externals: [], entries: [], dependencies: [],
   };
   const compiler = new Compiler(dependencyRoot, [pack], new Map(), [], new Map(), new Map(), cache,
-    new ModuleTransforms(root, 'default', undefined, [], cache));
+    new ModuleTransforms('default', undefined, [], cache));
 
   return (file, options) => compiler.evaluateModule(pack, file, options);
 }

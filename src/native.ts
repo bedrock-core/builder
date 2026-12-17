@@ -58,6 +58,7 @@ interface StagedPublication {
   readonly directory: string;
   readonly destinations: readonly string[];
   readonly workPaths: readonly string[];
+  seal(): void;
   stageTargets(): void;
   commit(): void;
   discard(): void;
@@ -93,6 +94,12 @@ export interface Native {
   watchStamp(root: string, outputs: readonly string[]): string;
   BuildCache: new (root: string) => BuildCacheStorage;
   planJobs(jobs: string, concurrency: number): string;
+  validatePlugins(profile: string, plugins: readonly {
+    name: string;
+    packs: readonly string[];
+    before?: readonly string[];
+    after?: readonly string[];
+  }[]): void;
   ArtifactLedger: new () => ArtifactLedger;
   discover(root: string, inputs: readonly NativePackInput[]): string;
   resolvePacks(inventory: string, manifests: string): string;

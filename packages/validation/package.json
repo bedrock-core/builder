@@ -42,7 +42,7 @@
     "directory": "packages/validation"
   },
   "peerDependencies": {
-    "@bedrock-core/builder": "* || ^1.0.0-beta.1"
+    "@bedrock-core/builder": "^1.0.0-beta.1"
   },
   "peerDependenciesMeta": {
     "@bedrock-core/builder": {

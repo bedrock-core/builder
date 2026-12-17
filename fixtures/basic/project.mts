@@ -1,41 +1,37 @@
 import { RolldownMagicString } from 'rolldown';
-import { definePlugin, isBehaviorPack } from '@bedrock-core/builder';
+import { definePlugin } from '@bedrock-core/builder';
 
 const templates = definePlugin({
   name: 'resource-templates',
-  when: isBehaviorPack,
-  setup(api) {
-    api.file({
-      include: 'data/**/*.json.ts',
-      async transform(file, ctx) {
-        const value = await ctx.evaluate(file);
-        return [
-          { pack: 'resources', path: file.path.replace(/\.ts$/, ''), kind: 'json', value },
-          { pack: ctx.pack.id, id: 'virtual:template', kind: 'module', code: 'export default ' + JSON.stringify(value) },
-        ];
-      },
-    });
+  filter: { kind: 'behavior' },
+  buildPack: {
+    filter: { id: 'data/**/*.json.ts' },
+    async handler() {
+      const ctx = this;
+      const [file] = this.files;
+      this.consume([file.absolutePath]);
+      const value = await ctx.evaluate(file);
+      return [
+        { pack: 'resources', path: file.path.replace(/\.ts$/, ''), kind: 'json', value },
+        { pack: ctx.pack.id, id: 'virtual:template', kind: 'module', code: 'export default ' + JSON.stringify(value) },
+      ];
+    },
   },
 });
 
 const runtime = definePlugin({
   name: 'runtime-label',
-  when: isBehaviorPack,
-  setup(api) {
-    api.rolldown({
-      name: 'runtime-label',
-      transform: {
-        filter: { id: /\/scripts\/main\.ts$/ },
-        handler(code, id) {
-          const transformed = new RolldownMagicString(code);
-          transformed.replace('"__PROFILE_LABEL__"', '"compiled by the runtime hook"');
-          return {
-            code: transformed.toString(),
-            map: transformed.generateMap({ source: id, includeContent: true }),
-          };
-        },
-      },
-    });
+  filter: { kind: 'behavior' },
+  transform: {
+    filter: { id: /\/scripts\/main\.ts$/ },
+    handler(code, id) {
+      const transformed = new RolldownMagicString(code);
+      transformed.replace('"__PROFILE_LABEL__"', '"compiled by the runtime hook"');
+      return {
+        code: transformed.toString(),
+        map: transformed.generateMap({ source: id, includeContent: true }),
+      };
+    },
   },
 });
 

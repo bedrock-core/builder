@@ -179,9 +179,7 @@ test('migrates a plugin output lock and retires the owned directory when the plu
       ...base,
       plugins: [...base.plugins, {
         name: 'plugin-output',
-        setup(api) {
-          api.outputDirectory('generated/api', () => [{ path: 'index.d.ts', content: 'export {};' }]);
-        },
+        outputDirectory: { directory: 'generated/api', produce: () => [{ path: 'index.d.ts', content: 'export {};' }] },
       }],
     } } });
   `);

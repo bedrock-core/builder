@@ -28,13 +28,8 @@ test('each profile builds its own packs and runs its own eligible plugin hooks',
     export default {
       name: 'marker',
       when: pack => pack.moduleTypes.includes('resources'),
-      setup(api) {
-        api.file({
-          include: 'manifest.*', readManifests: true, consume: false,
-          transform(_file, { pack }) {
-            return [{ kind: 'json', pack: pack.id, path: 'marker.json', value: { owner: pack.id } }];
-          },
-        });
+      buildPack(pack) {
+        return [{ kind: 'json', pack: pack.id, path: 'marker.json', value: { owner: pack.id } }];
       },
     };
   `);
@@ -43,32 +38,23 @@ test('each profile builds its own packs and runs its own eligible plugin hooks',
     const audit = definePlugin({
       name: 'audit',
       when: pack => isBehaviorPack(pack) && pack.dependencies.includes('resources'),
-      requires: [{
-        name: 'marker',
-        module: './marker.mts',
-        resolveFrom: new URL('./plugin-dependencies/owner.mts', import.meta.url).href,
-        includeLinked: true,
-      }],
-      setup(api) {
-        api.file({
-          when: pack => pack.moduleTypes.includes('script'),
-          include: 'manifest.*', readManifests: true, consume: false,
-          transform(_file, { pack }) {
-            return [{ kind: 'json', pack: pack.id, path: 'audit.json', value: { owner: pack.id } }];
-          },
-        });
-        api.module({ when: isResourcePack, include: '**/*.ts', transform() { throw new Error('ineligible module rule'); } });
-        api.rolldown({ name: 'selected-runtime' }, { when: isBehaviorPack });
-        api.finalize(context => {
-          context.replaceJson(context.pack.id, 'audit.json', { owner: context.pack.id, finalized: true });
-        });
-        api.validate(async ({ pack, directory }) => {
-          const value = JSON.parse(await readFile(join(directory, 'audit.json'), 'utf8'));
-          if (value.owner !== pack.id || !value.finalized) throw new Error('wrong staged pack');
-        });
+      buildPack: {
+        when: pack => pack.moduleTypes.includes('script'),
+        handler(pack) {
+          return [{ kind: 'json', pack: pack.id, path: 'audit.json', value: { owner: pack.id } }];
+        },
+      },
+      transform: { filter: { kind: 'resource', id: '**/*.ts' }, handler() { throw new Error('ineligible module rule'); } },
+      rolldown: { plugin: { name: 'selected-runtime' }, filter: { kind: 'behavior' } },
+      finalize(context) {
+        context.replaceJson(context.pack.id, 'audit.json', { owner: context.pack.id, finalized: true });
+      },
+      async validatePack({ pack, directory }) {
+        const value = JSON.parse(await readFile(join(directory, 'audit.json'), 'utf8'));
+        if (value.owner !== pack.id || !value.finalized) throw new Error('wrong staged pack');
       },
     });
-    const disabled = definePlugin({ name: 'disabled', when: () => false, setup() { throw new Error('unexpected setup'); } });
+    const disabled = definePlugin({ name: 'disabled', when: () => false, configResolved() { throw new Error('unexpected setup'); } });
   `;
 
   await writeFile(config, [
@@ -76,13 +62,14 @@ test('each profile builds its own packs and runs its own eligible plugin hooks',
     'import { join } from \'node:path\';',
     'import { defineConfig, definePlugin, isBehaviorPack, isResourcePack } from \'@bedrock-core/builder\';',
     'import { project } from \'./project.mts\';',
+    'import marker from \'./plugin-dependencies/marker.mts\';',
     plugin,
     `
       const { gameplay, resources } = project.profiles.default.packs;
       defineConfig({
         defaultProfile: 'audit',
         profiles: {
-          audit: { packs: { gameplay, resources }, plugins: [audit, disabled] },
+          audit: { packs: { gameplay, resources }, plugins: [audit, disabled, marker] },
           resources: { packs: { resources: { ...resources, output: 'dist/alternate' } }, plugins: [audit] },
         },
       });
@@ -123,6 +110,46 @@ test('each profile builds its own packs and runs its own eligible plugin hooks',
   await assert.rejects(readFile(join(root, 'dist/alternate/manifest.json')), { code: 'ENOENT' });
 });
 
+test('validates explicit dependencies per eligible pack before resolving plugins', async (t) => {
+  const root = await setup(t);
+  const config = join(root, 'config.mts');
+
+  const check = async (plugins: string) => {
+    await writeFile(config, `
+      import { defineConfig, isResourcePack, isBehaviorPack } from '@bedrock-core/builder';
+      import { project } from './project.mts';
+
+      const base = { when: isResourcePack, configResolved() {} };
+      const guides = { ...base, name: 'guides', requires: { after: ['ui'] } };
+      const ui = { ...base, name: 'ui', requires: { before: ['i18n'] } };
+      const i18n = { ...base, name: 'i18n' };
+      const other = { ...ui, when: isBehaviorPack, requires: undefined };
+      const guard = { name: 'guard', configResolved() { throw new Error('setup ran before validation'); } };
+      defineConfig({ profiles: { default: { packs: project.profiles.default.packs, plugins: [${plugins}] } } });
+    `);
+
+    return run(root, 'plan');
+  };
+
+  const valid = await check('i18n, other, guides, ui');
+
+  assert.equal(valid.status, 0, valid.stderr);
+
+  for (const [plugins, message] of [
+    ['guard, guides, other', /pack resources: Import ui and place it after guides/],
+    ['guard, i18n, ui, guides', /Move ui .* after guides/],
+    ['guard, ui, i18n', /Move i18n .* before ui/],
+    ['guard, guides, ui, ui', /single ui plugin, found 2/],
+    ['guard, { ...guides, requires: [{ name: "ui", module: "unavailable" }] }', /Invalid requirements for guides/],
+  ] as const) {
+    const result = await check(plugins);
+
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, message);
+    assert.doesNotMatch(result.stderr, /setup ran before validation/);
+  }
+});
+
 test('rejects eligibility predicates in project plugin configuration', async (t) => {
   const root = await setup(t);
   const config = join(root, 'config.mts');
@@ -142,7 +169,7 @@ test('rejects eligibility predicates in project plugin configuration', async (t)
     import { defineConfig } from '@bedrock-core/builder';
     defineConfig({ profiles: { default: {
       packs: ${JSON.stringify(packs)},
-      plugins: [{ plugin: { name: 'example', setup() {} }, when: () => true }],
+      plugins: [{ plugin: { name: 'example', configResolved() {} }, when: () => true }],
     } } });
   `);
   const ts = run(root, 'plan', '--config', 'config.mts');
@@ -154,7 +181,7 @@ test('rejects eligibility predicates in project plugin configuration', async (t)
     import { defineConfig } from '@bedrock-core/builder';
     defineConfig({ profiles: { default: {
       packs: ${JSON.stringify(packs)},
-      plugins: [{ name: 'invalid', when: 'behavior', setup() {} }],
+      plugins: [{ name: 'invalid', when: 'behavior', configResolved() {} }],
     } } });
   `);
   const string = run(root, 'plan', '--config', 'config.mts');

@@ -40,7 +40,7 @@
     "directory": "packages/generator"
   },
   "peerDependencies": {
-    "@bedrock-core/builder": "* || ^1.0.0-beta.1"
+    "@bedrock-core/builder": "^1.0.0-beta.1"
   },
   "devDependencies": {
     "@bedrock-core/builder": "workspace:*"

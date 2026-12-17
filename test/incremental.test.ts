@@ -14,9 +14,9 @@ import { cli, run, setup } from './fixtures.ts';
 type BuildResult = Awaited<ReturnType<typeof build>>;
 const main = 'script:gameplay:scripts/main.ts';
 const independent = 'script:gameplay:scripts/independent.ts';
-const generated = 'files:gameplay:generator:1/data/value.ts';
-const extra = 'files:gameplay:generator:1/data/extra.ts';
-const input = 'files:gameplay:input:0/data/input.txt';
+const generated = 'generator:gameplay:data/value.ts';
+const extra = 'generator:gameplay:data/extra.ts';
+const input = 'files:gameplay:input:0';
 const output = 'output/packs/gameplay';
 
 function buildFixture(root: string, ...args: string[]) {
@@ -60,7 +60,7 @@ test('replays persistent emissions and rebuilds only changed inputs and consumer
     assert.equal(status(warm, id), 'cached', id);
   }
 
-  assert.equal(status(warm, 'files:gameplay:host-input:2/data/host.ts'), 'executed');
+  assert.equal(status(warm, 'files:gameplay:host-input:2'), 'executed');
   assert.deepEqual(JSON.parse(await readFile(join(exported, 'data/host.json'), 'utf8')), { label: 'first config', value: 'second', extra: null });
 
   await writeFile(join(authored, 'input.txt'), 'edited artifact');

@@ -1,4 +1,4 @@
-import type { Artifact, BuildPlugin, FileContext, FileRef, JsonFormatting, PluginApi } from '@bedrock-core/builder';
+import type { Artifact, BuildPlugin, FileContext, FileRef, JsonFormatting, PluginContext } from '@bedrock-core/builder';
 import { declaration, evaluateTemplate, source } from './evaluate.ts';
 
 export interface GeneratorSettings {
@@ -14,7 +14,7 @@ export interface GeneratorSettings {
 const reserved = /^(?:scripts|guides)\//;
 const resourceSource = /^(?:ui|texts)\/.*(?<!\.json)\.tsx?$/;
 
-function hasDefaultExport(parseSync: PluginApi['javascript']['parseSync'], file: string, text: string): boolean {
+function hasDefaultExport(parseSync: PluginContext['javascript']['parseSync'], file: string, text: string): boolean {
   return parseSync(file, text).program.body.some(node =>
     (node.type === 'ExportDefaultDeclaration' && node.declaration.type !== 'TSInterfaceDeclaration')
     || (node.type === 'ExportNamedDeclaration' && node.exportKind !== 'type'
@@ -23,7 +23,7 @@ function hasDefaultExport(parseSync: PluginApi['javascript']['parseSync'], file:
         : specifier.exported.value === 'default')));
 }
 
-async function generate(file: FileRef, context: FileContext, settings: GeneratorSettings, parseSync: PluginApi['javascript']['parseSync']): Promise<Artifact[] | undefined> {
+async function generate(file: FileRef, context: FileContext, settings: GeneratorSettings, parseSync: PluginContext['javascript']['parseSync']): Promise<Artifact[] | undefined> {
   if (declaration.test(file.path) || reserved.test(file.path)
     || (context.pack.kind === 'resource' && resourceSource.test(file.path))) {
     return undefined;
@@ -44,26 +44,52 @@ async function generate(file: FileRef, context: FileContext, settings: Generator
   context.consume(inputs.filter(path => /\.(?:ts|tsx|mts|cts)$/.test(path)));
 
   return documents.map(document => ({ ...document, kind: 'json', pack: context.pack.id,
-    id: 'generator:' + context.pack.id + ':' + document.path, pretty: settings.pretty ?? context.pretty ?? false }));
+    replaceSource: true, id: 'generator:' + context.pack.id + ':' + document.path, pretty: settings.pretty ?? context.pretty ?? false }));
 }
 
 export function generator(settings: GeneratorSettings = {}): BuildPlugin {
   return {
     name: 'generator',
-    setup(api) {
-      api.file({
-        include: settings.include ?? '**/*.ts',
-        exclude: settings.exclude,
-        projectRelative: true,
-        requirePackInputs: settings.include !== undefined,
-        replaceJson: true,
-        cache: settings.cache ? JSON.stringify(['generator-v1', settings]) : undefined,
-        schedule: pack => ({
-          imports: Object.values(settings.generatedImports ?? {}),
-          producesPrefixes: ['generator:' + pack.id + ':'],
-        }),
-        transform: (file, context) => generate(file, context, settings, api.javascript.parseSync),
-      });
+    configResolved({ javascript }) {
+      return {
+        buildPack: {
+          filter: { id: { include: settings.include ?? '**/*.ts', exclude: settings.exclude } },
+          projectRelative: settings.include !== undefined,
+          artifacts: pack => ({
+            imports: Object.values(settings.generatedImports ?? {}),
+            producesPrefixes: ['generator:' + pack.id + ':'],
+          }),
+          async handler(pack) {
+            const outputs: Artifact[] = [];
+
+            for (const file of this.files) {
+              const compile = async (context: FileContext) => {
+                const result = await generate(file, context, settings, javascript.parseSync);
+
+                if (result) {
+                  context.consume([file.absolutePath]);
+                }
+
+                return result;
+              };
+
+              const artifacts = settings.cache
+                ? await this.reuse('generator:' + pack.id + ':' + file.path, [settings, file.absolutePath], async (watch, context) => {
+                    await watch(file.absolutePath);
+
+                    return compile(context);
+                  })
+                : await compile(this);
+
+              if (artifacts) {
+                outputs.push(...artifacts);
+              }
+            }
+
+            return outputs;
+          },
+        },
+      };
     },
   };
 }

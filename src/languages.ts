@@ -60,7 +60,7 @@ export class Localizations {
     this.#packs.set(pack, locales);
   }
 
-  async files(pack: PackInfo): Promise<Map<string, string>> {
+  async files(pack: PackInfo, transformed: ReadonlyMap<string, string> = new Map()): Promise<Map<string, string>> {
     const generated = new Map<string, string>();
     const locales = this.#packs.get(pack.id);
 
@@ -73,7 +73,7 @@ export class Localizations {
     for (const [locale, translation] of [...locales].sort(([a], [b]) => a.localeCompare(b))) {
       const path = 'texts/' + locale + '.lang';
       const source = sources.get(path);
-      const authored = source ? await readFile(source, 'utf8') : '';
+      const authored = source ? transformed.get(source) ?? await readFile(source, 'utf8') : '';
       const existing = entries(authored);
       const replacements = this.#replacements.get(pack.id + '/' + locale);
       const replaced = new Set<string>();

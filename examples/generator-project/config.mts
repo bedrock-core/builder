@@ -1,7 +1,7 @@
 import { defineConfig } from '@bedrock-core/builder';
 import { generator } from '@bedrock-core/builder-generator';
 
-const plugins = [generator()];
+const plugins = [generator({ tsconfig: 'tsconfig.tools.json' })];
 
 defineConfig({
   profiles: {

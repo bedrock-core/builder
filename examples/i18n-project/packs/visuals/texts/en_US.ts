@@ -1,4 +1,4 @@
-import { shopName } from '../../../shared/labels.ts';
+import { shopName } from '../../../shared/labels';
 
 export default {
   pack: {

@@ -72,7 +72,7 @@ __metadata:
   dependencies:
     "@bedrock-core/builder": "workspace:*"
   peerDependencies:
-    "@bedrock-core/builder": "* || ^1.0.0-beta.1"
+    "@bedrock-core/builder": ^1.0.0-beta.1
   languageName: unknown
   linkType: soft
 
@@ -105,7 +105,7 @@ __metadata:
     react: "npm:18.3.1"
     typescript-native: "npm:typescript@7.1.0-beta"
   peerDependencies:
-    "@bedrock-core/builder": "* || ^1.0.0-beta.1"
+    "@bedrock-core/builder": ^1.0.0-beta.1
   peerDependenciesMeta:
     "@bedrock-core/builder":
       optional: true

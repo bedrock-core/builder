@@ -1,3 +1,5 @@
+import type { EntityDocument } from '@bedrock-core/bedrock-types';
+
 export default {
   'format_version': '1.21.0',
   'minecraft:entity': {
@@ -7,4 +9,4 @@ export default {
       'minecraft:physics': {},
     },
   },
-} satisfies Entity;
+} satisfies EntityDocument;

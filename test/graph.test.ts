@@ -4,9 +4,9 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { run, setup } from './fixtures.ts';
 
-const producer = 'files:gameplay:input:1';
-const generator = 'files:gameplay:generator:0';
-const side = 'files:gameplay:side:2';
+const producer = 'files:gameplay:input:0';
+const side = 'files:resources:side:1';
+const generator = 'files:gameplay:generator:2';
 const script = 'script:gameplay:scripts/main.ts';
 const summary = 'files:gameplay:summary:3';
 
@@ -34,17 +34,30 @@ test('plans generated imports as producer dependencies and batches independent j
   const report = JSON.parse(await readFile(join(root, 'dist/gameplay/data/summary.json'), 'utf8'));
 
   assert.deepEqual(report, { label: 'Independent inputs', input: { count: 4 }, side: 'independent\n' });
-  await assert.rejects(stat(join(root, 'dist/gameplay/data/side.txt')), { code: 'ENOENT' });
+  await assert.rejects(stat(join(root, 'dist/resources/data/side.txt')), { code: 'ENOENT' });
 });
 
-test('rejects missing producers and cycles without running or publishing their jobs', async (t) => {
+test('rejects a generator before its input even when the dependency is acyclic', async (t) => {
+  const root = await setup(t, 'generated-imports');
+  const config = join(root, 'config.mts');
+  const original = await readFile(config, 'utf8');
+
+  await writeFile(config, original.replace(/(\s+input,\s+side,)(\s+generator\(.*\),)/, '$2$1'));
+  const result = run(root, 'plan');
+
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /Artifact input is read too early.*input.*before.*generator/);
+  await assert.rejects(stat(join(root, 'dist')), { code: 'ENOENT' });
+});
+
+test('rejects missing and late producers without running or publishing their jobs', async (t) => {
   const root = await setup(t, 'generated-imports');
   const config = join(root, 'config.mts');
   const original = await readFile(config, 'utf8');
 
   for (const [required, expected] of [
     ['unavailable', /requires artifact unavailable with no producer/],
-    ['generator:gameplay:data/settings.json', /Job dependency cycle: .*generator.*input.*generator/],
+    ['generator:gameplay:data/settings.json', /Artifact generator:gameplay:data\/settings.json is read too early.*generator.*before.*input/],
   ] as const) {
     await writeFile(config, original.replace('produces: [\'input\']', 'produces: [\'input\'], requires: [\'' + required + '\']'));
     const rejected = run(root, 'plan');

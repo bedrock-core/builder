@@ -4,10 +4,72 @@ use napi_derive::napi;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
+#[napi(object)]
+pub struct PluginSelection {
+    pub name: String,
+    pub packs: Vec<String>,
+    pub before: Option<Vec<String>>,
+    pub after: Option<Vec<String>>,
+}
+
+#[napi]
+pub fn validate_plugins(profile: String, plugins: Vec<PluginSelection>) -> Result<()> {
+    let mut positions = BTreeMap::new();
+    for (index, plugin) in plugins.iter().enumerate() {
+        for pack in &plugin.packs {
+            positions
+                .entry((pack, &plugin.name))
+                .or_insert_with(Vec::new)
+                .push(index);
+        }
+    }
+
+    for (index, plugin) in plugins.iter().enumerate() {
+        for pack in &plugin.packs {
+            for (position, names) in [("before", &plugin.before), ("after", &plugin.after)] {
+                for name in names.iter().flatten() {
+                    let owner = &plugin.name;
+                    let matches = positions
+                        .get(&(pack, name))
+                        .map(Vec::as_slice)
+                        .unwrap_or_default();
+                    let message = match matches {
+                        [] => {
+                            format!("Import {name} and place it {position} {owner} for this pack")
+                        }
+                        [other]
+                            if (*other < index && position == "before")
+                                || (*other > index && position == "after") =>
+                        {
+                            continue;
+                        }
+                        [other] if *other == index => format!("{owner} cannot require itself"),
+                        [other] => format!(
+                            "Move {name} (plugins[{other}]) {position} {owner} (plugins[{index}])"
+                        ),
+                        _ => format!(
+                            "{owner} requires a single {name} plugin, found {} matching instances",
+                            matches.len()
+                        ),
+                    };
+                    return Err(Error::from_reason(format!(
+                        "Profile {profile}, pack {pack}: {message}"
+                    )));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Job {
     id: String,
+    rule_index: Option<usize>,
+    order: Option<String>,
+    #[serde(default)]
+    import_prefixes: Vec<String>,
     #[serde(default)]
     after: Vec<String>,
     #[serde(default)]
@@ -74,6 +136,27 @@ fn schedule(jobs: &[Job], width: usize) -> std::result::Result<Plan, String> {
         }
     }
 
+    for (i, &(prefix, owner)) in prefixes.iter().enumerate() {
+        let overlap = prefixes[..i]
+            .iter()
+            .filter(|(other, _)| {
+                prefix.starts_with(other.as_str()) || other.starts_with(prefix.as_str())
+            })
+            .map(|(_, index)| *index)
+            .chain(
+                exact
+                    .iter()
+                    .filter_map(|(id, index)| id.starts_with(prefix.as_str()).then_some(*index)),
+            )
+            .find(|other| *other != owner);
+        if let Some(other) = overlap {
+            return Err(format!(
+                "Artifact prefix {prefix} has overlapping producers: {} and {}",
+                jobs[owner].id, jobs[other].id
+            ));
+        }
+    }
+
     let mut dependencies = vec![BTreeMap::<usize, BTreeSet<String>>::new(); jobs.len()];
     for (index, job) in jobs.iter().enumerate() {
         let edges = &mut dependencies[index];
@@ -83,6 +166,32 @@ fn schedule(jobs: &[Job], width: usize) -> std::result::Result<Plan, String> {
                 .ok_or_else(|| format!("Job {} depends on unknown job {id}", job.id))?;
             edges.entry(*producer).or_default();
         }
+        let mut depend = |producer: usize, artifact: &str| -> std::result::Result<(), String> {
+            // Compare rule positions across packs, independently of pack enumeration.
+            if let (Some(from), Some(to)) = (jobs[producer].rule_index, job.rule_index)
+                && from >= to
+            {
+                let source = &jobs[producer];
+                if source.order != job.order {
+                    return Err(format!(
+                        "Artifact {artifact} is read too early. {} ({}) must run before {} ({}). Check buildPack hook priorities",
+                        source.id,
+                        source.order.as_deref().unwrap_or("normal"),
+                        job.id,
+                        job.order.as_deref().unwrap_or("normal")
+                    ));
+                }
+                return Err(format!(
+                    "Artifact {artifact} is read too early. Move {} before {} in the plugin order",
+                    jobs[producer].id, job.id
+                ));
+            }
+            edges
+                .entry(producer)
+                .or_default()
+                .insert(artifact.to_owned());
+            Ok(())
+        };
         for (required, inputs) in [(true, &job.requires), (false, &job.imports)] {
             for artifact in inputs {
                 let mut found = false;
@@ -96,7 +205,7 @@ fn schedule(jobs: &[Job], width: usize) -> std::result::Result<Plan, String> {
                         }))
                 {
                     if required || producer != index {
-                        edges.entry(producer).or_default().insert(artifact.clone());
+                        depend(producer, artifact)?;
                         found = true;
                     }
                 }
@@ -105,6 +214,21 @@ fn schedule(jobs: &[Job], width: usize) -> std::result::Result<Plan, String> {
                         "Job {} requires artifact {artifact} with no producer",
                         job.id
                     ));
+                }
+            }
+        }
+        for prefix in &job.import_prefixes {
+            if prefix.is_empty() {
+                return Err(format!("Job {} imports an empty artifact prefix", job.id));
+            }
+            for (id, producer) in &exact {
+                if id.starts_with(prefix) {
+                    depend(*producer, id)?;
+                }
+            }
+            for (namespace, producer) in &prefixes {
+                if namespace.starts_with(prefix) || prefix.starts_with(namespace.as_str()) {
+                    depend(*producer, &format!("{}*", namespace))?;
                 }
             }
         }
@@ -303,6 +427,67 @@ mod tests {
 
     fn jobs(value: serde_json::Value) -> Vec<Job> {
         serde_json::from_value(value).unwrap()
+    }
+
+    #[test]
+    fn validates_requirements_in_profile_order_per_pack() {
+        let selection = |name: &str, pack: &str| PluginSelection {
+            name: name.into(),
+            packs: vec![pack.into()],
+            before: None,
+            after: None,
+        };
+        let guides = || PluginSelection {
+            after: Some(vec!["ui".into()]),
+            ..selection("guides", "forest")
+        };
+        let ui = || selection("ui", "forest");
+        let validate = |plugins| validate_plugins("default".into(), plugins);
+        validate(vec![selection("ui", "river"), guides(), ui()]).unwrap();
+        assert!(
+            validate(vec![guides(), selection("ui", "river")])
+                .unwrap_err()
+                .reason
+                .contains("pack forest")
+        );
+        assert!(
+            validate(vec![ui(), guides()])
+                .unwrap_err()
+                .reason
+                .contains("Move ui")
+        );
+    }
+
+    #[test]
+    fn checks_artifact_order_by_rule_position_across_packs() {
+        let plan = |position| {
+            schedule(
+                &jobs(json!([
+                    {"id":"consumer","ruleIndex":1,"importPrefixes":["screens:"]},
+                    {"id":"producer","ruleIndex":position,"producesPrefixes":["screens:guides:"]}
+                ])),
+                2,
+            )
+        };
+        assert_eq!(plan(0).unwrap().dependencies["consumer"][0].job, "producer");
+        assert!(
+            plan(2)
+                .err()
+                .unwrap()
+                .contains("Move producer before consumer")
+        );
+        assert!(
+            schedule(
+                &jobs(json!([
+                    {"id":"a","producesPrefixes":["screens:"]},
+                    {"id":"b","produces":["screens:home"]}
+                ])),
+                1
+            )
+            .err()
+            .unwrap()
+            .contains("overlapping producers")
+        );
     }
 
     #[test]

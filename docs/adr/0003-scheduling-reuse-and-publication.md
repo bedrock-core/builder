@@ -1,6 +1,6 @@
 # 0003. Scheduling, reuse, and publication
 
-Rust orders jobs using their declared artifact requirements and rejects cycles and conflicting output claims. It schedules independent jobs within the configured concurrency limit. Node executes each batch and applies successful results in plan order.
+Builder runs `buildPack` hooks sequentially per pack, with `pre` hooks first and `post` hooks last. Each group preserves plugin and handler order. Rust rejects late producers, cycles and conflicting artifact ownership before execution. Independent jobs run within the configured concurrency limit. Node applies successful results in plan order.
 
 A reusable job records its implementation, settings, compiler target, and observed inputs. Inputs can include file contents, missing paths, directory membership, resolution candidates, and artifacts. A cache hit restores outputs, claims, and watch inputs together. Work with untracked inputs runs fresh.
 

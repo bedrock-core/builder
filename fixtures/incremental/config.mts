@@ -5,51 +5,53 @@ import { label } from './shared/config.ts';
 
 const input = definePlugin({
   name: 'input',
-  setup(api) {
-    api.file({
-      include: 'data/input.txt',
-      cache: 'input-v1',
-      schedule: { produces: ['input'], parallel: true },
-      async transform(file, context) {
-        const value = (await context.readText(file)).trim();
-        if (value === 'interim') {
-          console.error('incremental fixture read interim input');
-          await new Promise(resolve => setTimeout(resolve, 750));
-        }
-        if (value === 'error') {
-          throw new Error('Invalid incremental fixture input');
-        }
-        return [{ kind: 'intermediate', id: 'input', value: value === 'configured' ? label : value }];
-      },
-    });
+  buildPack: {
+    filter: { id: 'data/input.txt' },
+    cache: 'input-v1',
+    artifacts: { produces: ['input'] },
+    async handler() {
+      const context = this;
+      const [file] = this.files;
+      this.consume([file.absolutePath]);
+      const value = (await context.readText(file)).trim();
+      if (value === 'interim') {
+        console.error('incremental fixture read interim input');
+        await new Promise(resolve => setTimeout(resolve, 750));
+      }
+      if (value === 'error') {
+        throw new Error('Invalid incremental fixture input');
+      }
+      return [{ kind: 'intermediate', id: 'input', value: value === 'configured' ? label : value }];
+    },
   },
 });
 
 const hostInput = definePlugin({
   name: 'host-input',
-  setup(api) {
-    api.file({
-      include: 'data/host.ts',
-      async transform(file, context) {
-        const value = await context.evaluate(file);
-        const external = process.env.BEDROCK_BUILDER_FIXTURE_EXTERNAL;
-        let extra: string | null = null;
-        if (external) {
-          await context.watchFile(external);
-          try {
-            extra = await readFile(external, 'utf8');
-          } catch (error) {
-            if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
-              throw error;
-            }
+  buildPack: {
+    filter: { id: 'data/host.ts' },
+    async handler() {
+      const context = this;
+      const [file] = this.files;
+      this.consume([file.absolutePath]);
+      const value = await context.evaluate(file);
+      const external = process.env.BEDROCK_BUILDER_FIXTURE_EXTERNAL;
+      let extra: string | null = null;
+      if (external) {
+        await context.watchFile(external);
+        try {
+          extra = await readFile(external, 'utf8');
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+            throw error;
           }
         }
-        return [{
-          kind: 'json', pack: context.pack.id, path: 'data/host.json',
-          value: { label, value, extra },
-        }];
-      },
-    });
+      }
+      return [{
+        kind: 'json', pack: context.pack.id, path: 'data/host.json',
+        value: { label, value, extra },
+      }];
+    },
   },
 });
 
