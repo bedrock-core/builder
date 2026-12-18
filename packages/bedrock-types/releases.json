@@ -13,6 +13,13 @@
     "samplesTag": "v1.26.60.5",
     "samplesSha256": "d93dea9aa1fb241a3184cc9f9a074a2ff34bd1b3c00d859b09c24b4b9e4e9adf"
   },
+  "26.70.3": {
+    "schemaVersion": "1.26.70",
+    "schemaCommit": "8d61721e67cbb1f8be08d0a11fe1e82eb5a5cdca",
+    "schemaIntegrity": "sha512-nW0Cj+a0mSO+2TJUdZ+OBzcMtRpjXEkZyIo+w+ufQOEpUYvYqPpKUYu4ohw/zVGbiPt5OQHMlt8asK7Ogc2V2Q==",
+    "samplesTag": "v1.26.70.3",
+    "samplesSha256": "59544a21ded3fe7dc1ba94b9c64b1dc1d8e1faf606d935af2919ad977890f3f7"
+  },
   "26.70.26-preview": {
     "schemaVersion": "1.26.70-beta.26",
     "schemaCommit": "4f7ce08d36c04a3bbf4355d5fd8084d993b8abcb",
@@ -26,5 +33,12 @@
     "schemaIntegrity": "sha512-Hp3a2lTvp8sKzysyfF3xSEvSNz/41HrTKUHeqNk9X4f6ZTfQC5Zr3uE/TxnZnwlXivBeEhP6kkE4Suv10APqgA==",
     "samplesTag": "v1.27.0.20-preview",
     "samplesSha256": "7c3172f98d78ad0680eff5c9a436b4c901c912418e099ba7b8d723f4de2f9474"
+  },
+  "27.0.22-preview": {
+    "schemaVersion": "1.27.0-beta.22",
+    "schemaCommit": "a83d6d696a067377a28c1671705cc38423ca10be",
+    "schemaIntegrity": "sha512-YKcN/0ZtpNAPgeh8SP8XJPFFO5FQV9CzKVB/+nVku78mOqFAWk9HYZfwanGDh1z5iTXA8vdwzp5wJ5ahuBLfQQ==",
+    "samplesTag": "v1.27.0.22-preview",
+    "samplesSha256": "eed5b72b98b5b0a7bcdf6078c017c57302933f506e72430db14d6b9bc428a2e9"
   }
 }
