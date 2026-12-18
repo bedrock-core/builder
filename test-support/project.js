@@ -1,4 +1,5 @@
-import { mkdir, mkdtemp, writeFile, rm, realpath } from 'node:fs/promises';
+import { mkdir, mkdtemp, writeFile, rm, realpath, symlink } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { manifestFor } from './manifest.js';
@@ -41,20 +42,19 @@ export async function projectFor(t, { cleanup = true } = {}) {
   await writeFile(path.join(project, 'packs/gameplay/scripts/main.ts'), 'export const value: number = 1;');
   await writeFile(path.join(project, 'packs/gameplay/scripts/tests.ts'), 'export const value: number = 99;');
   await writeFile(path.join(project, 'packs/visuals/asset.json'), '{"value":1}');
-  const config = {
-    name: 'Build flow', authors: [], targetVersion: '1.26.50',
-    packs: { gameplay: './packs/gameplay', visuals: './packs/visuals' },
-    bedrockCore: { formatVersion: '1.0.0', profiles: {
-      default: { stages: { manifest: true, bundler: { debug: true } }, export: { gameplay: './dist/gameplay', visuals: './dist/visuals' } },
-      tests: {
-        stages: { manifest: { manifestPath: './packs/gameplay/manifest.test.json' }, bundler: true },
-        export: { gameplay: './dist-tests/gameplay', visuals: './dist-tests/visuals' },
-      },
-    } },
-  };
-  const configPath = path.join(project, 'config.json');
+  const profile = (output, manifest = 'manifest.json') => ({
+    packs: {
+      gameplay: { input: './packs/gameplay', output: output + '/gameplay', manifest },
+      visuals: { input: './packs/visuals', output: output + '/visuals' },
+    },
+  });
+  const config = { profiles: { default: profile('./dist'), tests: profile('./dist-tests', 'manifest.test.json') } };
+  const configPath = path.join(project, 'config.mts');
+  const scope = path.join(root, 'node_modules/@bedrock-core');
 
-  await writeFile(configPath, JSON.stringify(config));
+  await mkdir(scope, { recursive: true });
+  await symlink(fileURLToPath(new URL('../', import.meta.url)), path.join(scope, 'builder'), process.platform === 'win32' ? 'junction' : 'dir');
+  await writeFile(configPath, `import { defineConfig } from '@bedrock-core/builder';\ndefineConfig(${JSON.stringify(config)});`);
 
   return { root, project, behavior, resources, config, configPath, dispose };
 }

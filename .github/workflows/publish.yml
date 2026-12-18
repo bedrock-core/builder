@@ -28,7 +28,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@v7
         with:
-          node-version: '26.13.0'
+          node-version: '26.15.1'
       - run: npm install --global corepack@0.36.0
       - run: corepack enable
       - run: yarn install --immutable
@@ -38,7 +38,78 @@ jobs:
           commit-message: 'chore(release): version packages'
           pr-title: 'chore(release): version packages'
 
+  native-windows:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26.15.1'
+      - run: node scripts/build-native.ts --release
+      - uses: actions/upload-artifact@v7
+        with:
+          name: builder-native-windows
+          include-hidden-files: true
+          path: .bedrock-core/release/native/win32-x64.node
+          if-no-files-found: error
+
+  pack:
+    needs: native-windows
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: bedrock-core/.github/.github/actions/setup-yarn@main
+        with:
+          lockfile: yarn.lock
+      - run: yarn install --immutable
+      - uses: actions/download-artifact@v8
+        with:
+          name: builder-native-windows
+          path: ${{ runner.temp }}/native
+      - name: Pack both native binaries and test the installed archives on Linux
+        env:
+          BUILDER_EXTRA_NATIVE: ${{ runner.temp }}/native/win32-x64.node
+        run: yarn release
+      - uses: actions/upload-artifact@v7
+        with:
+          name: builder-release-candidate
+          include-hidden-files: true
+          path: |
+            .bedrock-core/release/tarballs/
+            dist/
+            packages/generator/dist/
+            packages/validation/dist/
+          if-no-files-found: error
+
+  verify-windows:
+    needs: pack
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: bedrock-core/.github/.github/actions/setup-yarn@main
+        with:
+          lockfile: yarn.lock
+      - run: yarn install --immutable
+      - uses: actions/download-artifact@v8
+        with:
+          name: builder-release-candidate
+      - run: yarn test:packages
+      - uses: actions/upload-artifact@v7
+        with:
+          name: builder-release-verification-windows
+          include-hidden-files: true
+          path: .bedrock-core/release/tarballs/verified-win32-x64.json
+          if-no-files-found: error
+
   publish:
+    needs: verify-windows
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -50,7 +121,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@v7
         with:
-          node-version: '26.13.0'
+          node-version: '26.15.1'
           registry-url: https://registry.npmjs.org
       - run: npm install --global corepack@0.36.0
       - run: corepack enable
@@ -61,14 +132,18 @@ jobs:
           echo "BEDROCK_CLI_TARBALL=$RUNNER_TEMP/bedrock-core-cli.tgz" >> "$GITHUB_ENV"
           echo "BEDROCK_CLI_SMOKE_SUMMARY=$RUNNER_TEMP/cli-smoke-summary.json" >> "$GITHUB_ENV"
           echo "BC_BDS_HOME=$GITHUB_WORKSPACE/.bds" >> "$GITHUB_ENV"
-      - uses: ./.github/actions/acceptance
+      - uses: actions/download-artifact@v8
         with:
-          mode: ${{ inputs.scope == 'cli' && 'registry' || 'candidates' }}
-      - name: Verify release archives
-        run: yarn release
-      - name: Pack CLI candidate
+          name: builder-release-candidate
+      - uses: actions/download-artifact@v8
+        with:
+          name: builder-release-verification-windows
+          path: .bedrock-core/release/tarballs
+      - name: Select the tested CLI archive
         if: inputs.scope == 'cli'
-        run: yarn workspace @bedrock-core/cli pack --out "$BEDROCK_CLI_TARBALL"
+        run: |
+          cli=$(jq -er '.[] | select(.name == "@bedrock-core/cli") | .file' .bedrock-core/release/tarballs/index.json)
+          cp ".bedrock-core/release/tarballs/$cli" "$BEDROCK_CLI_TARBALL"
       - name: Verify registry-only starters
         if: inputs.scope == 'cli'
         run: node scripts/smoke-cli.mjs "$BEDROCK_CLI_TARBALL" "$RUNNER_TEMP/cli-smoke"
@@ -82,9 +157,10 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: builder-release-verification
+          include-hidden-files: true
           path: |
             .bedrock-core/release/tarballs/verified*.json
-            .bedrock-core/acceptance/candidate-*/archives/index.json
+            .bedrock-core/release/tarballs/index.json
           if-no-files-found: ignore
       - name: Keep CLI smoke evidence
         if: always() && inputs.scope == 'cli'

@@ -1,13 +1,23 @@
 import path from 'node:path';
-import { writeFile } from 'node:fs/promises';
+import { symlink, writeFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 import { projectFor, put } from './project.js';
 import { installUi } from './ui.js';
 
 export async function guidesFor(t, { screens = false, cleanup = true } = {}) {
   const project = await projectFor(t, { cleanup });
 
-  project.config.bedrockCore.profiles.default.stages = screens ? {} : { guides: { compileScreens: false } };
-  await writeFile(project.configPath, JSON.stringify(project.config));
+  const scope = path.join(project.root, 'node_modules/@bedrock-core');
+  const link = process.platform === 'win32' ? 'junction' : 'dir';
+
+  await symlink(fileURLToPath(new URL('../../apps/packages/guides/', import.meta.url)), path.join(scope, 'guides'), link);
+  await writeFile(project.configPath, `
+    import { defineConfig } from '@bedrock-core/builder';
+    import { guides } from '@bedrock-core/guides/builder';
+
+    const { profiles } = ${JSON.stringify(project.config)};
+    defineConfig({ profiles: { ...profiles, default: { ...profiles.default, plugins: [guides({ compileScreens: ${screens} })] } } });
+  `);
   await put(project.project, 'packs/gameplay/guides/en_US/start.mdx', '# Start\n\nRead [the next page](./next).\n');
   await put(project.project, 'packs/gameplay/guides/en_US/next.md', '# Next\n\nMore information.\n');
 

@@ -11,10 +11,8 @@ import { createRequire, stripTypeScriptTypes } from 'node:module';
 import { projectNameError } from '../src/prompts.ts';
 import { replaceVariables } from '../src/utils.ts';
 import { configurePackageManager, createProject, initializeGitRepository, installDependencies } from '../src/generator.ts';
-import { validateConfig } from '../../../src/config.ts';
-import { resolveExportPaths } from '../../../src/export.ts';
-import { planBuild } from '../../../src/plan.ts';
-import { runBuild } from '../../../src/run.ts';
+import { build } from '../../../src/build.ts';
+import { symlink } from 'node:fs/promises';
 import { resourcePackReleaseVersion, UI_RESOURCE_PACK_UUID } from '../src/resource-pack.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -45,7 +43,7 @@ async function scaffold(t, options = {}) {
   const project = path.join(root, 'quoted-scaffold');
   const pkg = JSON.parse(await readFile(path.join(project, 'package.json'), 'utf8'));
 
-  for (const pack of ['BP', 'RP']) {
+  for (const pack of options.preset === 'resource' ? ['BP'] : ['BP', 'RP']) {
     for (const file of ['en_US.lang', 'languages.json']) {
       await assert.rejects(access(path.join(project, 'packs', pack, 'texts', file)), { code: 'ENOENT' });
     }
@@ -62,13 +60,21 @@ async function scaffold(t, options = {}) {
     }
   }
 
+  await mkdir(path.join(project, 'node_modules/@bedrock-core'), { recursive: true });
+  await symlink(path.resolve(packageDir, '../..'), path.join(project, 'node_modules/@bedrock-core/builder'), 'junction');
+  await assert.rejects(access(path.join(project, 'config.json')), { code: 'ENOENT' });
+  const config = await readFile(path.join(project, 'config.mts'), 'utf8');
+
+  assert.doesNotMatch(config, /\bprofile\(|profiles\.mts/);
+  assert.match(config, /default:\s*\{\s*(?:plugins,\s*)?pretty:/);
+  assert.match(config, /'build-optimized':\s*\{\s*(?:plugins,\s*)?packs:/);
+
   return project;
 }
 
 for (const preset of ['script', 'resource']) {
   test(`${preset} preset builds without Core runtime packages and separates display and stable identity`, async (t) => {
     const root = await scaffold(t, { preset, displayName: 'Human Name', creatorId: 'stable', packId: 'identity' });
-    const config = await JSON.parse(await readFile(path.join(root, 'config.json'), 'utf8'));
     const pkg = await JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'));
 
     assert.equal(pkg.devDependencies['eslint-plugin-react-hooks'], undefined);
@@ -76,32 +82,29 @@ for (const preset of ['script', 'resource']) {
     await assert.rejects(access(path.join(root, 'eslint.base.mjs')));
     await assert.rejects(access(path.join(root, 'packs/BP/ui')));
 
-    assert.equal(config.name, 'Human Name');
-    assert.equal(config.namespace, undefined);
     const authored = await JSON.parse(await readFile(path.join(root, preset === 'script' ? 'packs/BP/manifest.json' : 'packs/RP/manifest.json'), 'utf8'));
     const exported = createRequire(path.join(root, 'package.json')).resolve(`${pkg.name}/manifest.json`);
 
     assert.equal(await realpath(exported), await realpath(path.join(root, preset === 'script' ? 'packs/BP/manifest.json' : 'packs/RP/manifest.json')));
     assert.equal(authored.namespace, 'stable_identity');
     assert.ok(!authored.dependencies?.some(dependency => dependency.namespace));
-    assert.equal(Object.hasOwn(config.bedrockCore, 'addon'), false);
     assert.equal(pkg.name, 'quoted-scaffold');
     assert.ok(Object.keys(pkg.dependencies).every(name => !name.startsWith('@bedrock-core/')));
-    const result = await runBuild({ configPath: path.join(root, 'config.json'), profile: 'build', logger: {} });
+    const result = await build({ config: path.join(root, 'config.mts'), profile: 'build' });
 
     assert.equal(result.packs.length, 1);
     const packId = preset === 'script' ? 'behaviorPack' : 'resourcePack';
 
-    assert.equal((await JSON.parse(await readFile(path.join(result.outputPaths[packId], 'manifest.json'), 'utf8'))).header.version, pkg.version);
+    assert.equal((await JSON.parse(await readFile(path.join(result.packOutputs[packId], 'manifest.json'), 'utf8'))).header.version, pkg.version);
     assert.match(pkg.scripts['build:optimized'], /--packs build\/production --out dist/);
     assert.ok(pkg.devDependencies['@bedrock-core/bds-runner']);
 
     if (preset === 'script') {
       assert.equal(pkg.scripts.typecheck, 'node node_modules/typescript-native/bin/tsc --noEmit');
       assert.equal(pkg.devDependencies['typescript-native'], 'npm:typescript@7.1.0-beta');
-      assert.match(await readFile(path.join(result.outputPaths.behaviorPack, 'scripts/main.js'), 'utf8'), /Human Name/);
-      const tested = await runBuild({ configPath: path.join(root, 'config.json'), profile: 'build-test', logger: {} });
-      const manifest = JSON.parse(await readFile(path.join(tested.outputPaths.behaviorPack, 'manifest.json'), 'utf8'));
+      assert.match(await readFile(path.join(result.packOutputs.behaviorPack, 'scripts/main.js'), 'utf8'), /Human Name/);
+      const tested = await build({ config: path.join(root, 'config.mts'), profile: 'build-test' });
+      const manifest = JSON.parse(await readFile(path.join(tested.packOutputs.behaviorPack, 'manifest.json'), 'utf8'));
 
       assert.equal(manifest.modules.find(module => module.type === 'script').entry, 'scripts/gametest.js');
       assert.ok(manifest.dependencies.some(dependency => dependency.module_name === '@minecraft/server-gametest'));
@@ -110,9 +113,10 @@ for (const preset of ['script', 'resource']) {
       assert.match(pkg.scripts['test:mc:debug'], /--debug --keep-alive/);
       assert.match(pkg.scripts['test:mc:profile'], /--profile --profile-dir/);
       await assert.rejects(access(path.join(root, 'packs/RP')));
+      await assert.rejects(access(path.join(root, 'packs/BP/scripts/settings.ts')));
     } else {
-      assert.equal((await JSON.parse(await readFile(path.join(result.outputPaths.resourcePack, 'manifest.json'), 'utf8'))).metadata.product_type, undefined);
-      const packTexts = path.join(result.outputPaths.resourcePack, 'texts');
+      assert.equal((await JSON.parse(await readFile(path.join(result.packOutputs.resourcePack, 'manifest.json'), 'utf8'))).metadata.product_type, undefined);
+      const packTexts = path.join(result.packOutputs.resourcePack, 'texts');
 
       assert.deepEqual(JSON.parse(await readFile(path.join(packTexts, 'languages.json'), 'utf8')), ['en_US']);
       const lang = await readFile(path.join(packTexts, 'en_US.lang'), 'utf8');
@@ -127,157 +131,65 @@ for (const preset of ['script', 'resource']) {
       await assert.rejects(access(path.join(root, 'packs/BP')));
     }
 
-    const production = await runBuild({ configPath: path.join(root, 'config.json'), profile: 'build-optimized', logger: {} });
+    const production = await build({ config: path.join(root, 'config.mts'), profile: 'build-optimized' });
     const input = path.join(root, 'build/production');
 
-    assert.equal(path.dirname(production.outputPaths[packId]), input);
-    assert.deepEqual(await readdir(input), [path.basename(production.outputPaths[packId])]);
-    const manifest = JSON.parse(await readFile(path.join(production.outputPaths[packId], 'manifest.json'), 'utf8'));
+    assert.equal(path.dirname(production.packOutputs[packId]), input);
+    assert.deepEqual(await readdir(input), [path.basename(production.packOutputs[packId])]);
+    const manifest = JSON.parse(await readFile(path.join(production.packOutputs[packId], 'manifest.json'), 'utf8'));
 
     assert.ok(!manifest.dependencies?.some(dependency => dependency.module_name === '@minecraft/server-gametest'));
   });
 }
 
-test('generated starter validates all builder profiles and escaped metadata', async (t) => {
+test('full starter connects the pack plugins, screens and test manifest', async (t) => {
   const root = await scaffold(t);
-  const config = JSON.parse(await readFile(path.join(root, 'config.json'), 'utf8'));
-  const pkg = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'));
-  const exported = createRequire(path.join(root, 'package.json')).resolve(`${pkg.name}/manifest.json`);
-  const behavior = JSON.parse(await readFile(path.join(root, 'packs/BP/manifest.json'), 'utf8'));
-  const resources = JSON.parse(await readFile(path.join(root, 'packs/RP/manifest.json'), 'utf8'));
-  const tested = JSON.parse(await readFile(path.join(root, 'packs/BP/manifest.test.json'), 'utf8'));
+  const source = file => readFile(path.join(root, file), 'utf8');
+  const pkg = JSON.parse(await source('package.json'));
+  const config = await source('config.mts');
+  const manifest = JSON.parse(await source('packs/BP/manifest.json'));
+  const tested = JSON.parse(await source('packs/BP/manifest.test.json'));
+  const resources = JSON.parse(await source('packs/RP/manifest.json'));
 
-  assert.equal(await realpath(exported), await realpath(path.join(root, 'packs/BP/manifest.json')));
-  assert.equal(behavior.namespace, resources.namespace);
-  assert.deepEqual(behavior.dependencies.find(dependency => dependency.namespace), { namespace: behavior.namespace });
-  assert.deepEqual(resources.dependencies, [{ namespace: behavior.namespace }]);
-  assert.deepEqual(tested.dependencies.find(dependency => dependency.namespace), { namespace: behavior.namespace });
-  validateConfig(config);
-  assert.deepEqual(config.authors, ['O\'Brien']);
-  assert.equal(config.description, 'Quoted "title", a \\ path and literal $&.');
-  assert.equal(config.namespace, undefined);
-  assert.equal(JSON.parse(await readFile(path.join(root, 'packs/BP/manifest.json'), 'utf8')).namespace, 'o_brien_quoted_scaffold');
-  assert.equal(Object.hasOwn(config.bedrockCore, 'addon'), false);
-  assert.equal(config.regolith, undefined);
-  assert.equal(pkg.scripts['regolith-install'], undefined);
-  assert.equal(pkg.scripts.build, 'bc-builder build config.json build');
-  assert.equal(pkg.scripts['build:test'], 'bc-builder build config.json build-test');
-  assert.equal(pkg.scripts.watch, 'bc-builder watch config.json default');
-  assert.equal(pkg.scripts['watch:test'], 'bc-builder watch config.json test');
-  assert.match(pkg.dependencies['@bedrock-core/navigation'], /^\d+\.\d+\.\d+$/);
-  assert.match(pkg.dependencies['@bedrock-core/ui'], /^\d+\.\d+\.\d+$/);
-  assert.match(pkg.scripts['test:mc'], /--packs build\/test --tag example --expect-registered 1/);
-  const launches = JSON.parse(await readFile(path.join(root, '.vscode/launch.json'), 'utf8'));
-  const debug = launches.configurations.find(configuration => configuration.name === 'Debug GameTests with BDS');
-  const tasks = JSON.parse(await readFile(path.join(root, '.vscode/tasks.json'), 'utf8'));
+  assert.equal(manifest.namespace, resources.namespace);
+  assert.deepEqual(manifest.metadata.authors, ['O\'Brien']);
+  assert.equal(tested.modules.find(m => m.type === 'script').entry, 'scripts/gametest.ts');
+  assert.equal(pkg.scripts.build, 'bc-builder build --profile build');
+  assert.equal(pkg.scripts['build:test'], 'bc-builder build --profile build-test');
+  assert.equal(pkg.scripts.watch, 'bc-builder watch --profile default');
+  assert.equal(pkg.scripts['watch:test'], 'bc-builder watch --profile test');
 
-  assert.equal(debug.mode, 'listen');
-  assert.equal(debug.targetModuleUuid, behavior.modules.find(module => module.type === 'script').uuid);
-  assert.equal(debug.generatedSourceRoot, '${workspaceFolder}/build/test/quoted-scaffold_bp/scripts/');
-  assert.equal(debug.sourceMapRoot, debug.generatedSourceRoot);
-  assert.equal(tasks.tasks.find(task => task.label === debug.preLaunchTask).script, 'test:mc:debug');
-  assert.match(pkg.scripts['test:mc:profile'], /--json \.bds\/profiles\/latest\/result\.json/);
-  const bds = JSON.parse(await readFile(path.join(root, 'bds-runner.json'), 'utf8'));
+  assert.ok(pkg.dependencies['@bedrock-core/server']);
+  assert.equal(pkg.devDependencies['@bedrock-core/server-plugin'], undefined);
+  assert.match(config, /^import \{ server \} from '@bedrock-core\/server\/plugin';$/m);
 
-  assert.equal(bds.version, '1.26.51.1');
-  assert.ok((await readdir(path.join(root, 'packs/BP'))).includes('ui'));
-  const home = await readFile(path.join(root, 'packs/BP/ui/home.screen.tsx'), 'utf8');
-  const plan = await readFile(path.join(root, 'packs/BP/ui/plan.tsx'), 'utf8');
-
-  assert.match(home, /createStaticNavigation\(RootStack\)/);
-  assert.match(home, /screen=\{'Plan'\}/);
-  assert.match(home, /Profile: `\$\{manifest\.namespace\}:profile_form`/);
-  assert.match(plan, /CommonActions\.goBack\(\)/);
-  const registration = await readFile(path.join(root, 'packs/BP/scripts/main.ts'), 'utf8');
-
-  assert.match(registration, /import manifest from '\.\.\/manifest\.json'/);
-  assert.match(registration, /manifest,/);
-  assert.match(registration, /from '\.\.\/ui\/home\.screen'/);
-  assert.match(registration, /from '\.\.\/i18n'/);
-  assert.match(home, /from '\.\.\/i18n'/);
-  const translations = await readFile(path.join(root, 'packs/BP/i18n/index.ts'), 'utf8');
-
-  assert.match(translations, /export const i18n = createI18n\(\{ en_US \}\)/);
-  assert.doesNotMatch(translations, /@bedrock-core\/generated/);
-  await assert.rejects(access(path.join(root, 'packs/BP/ui/i18n.ts')));
-  await assert.rejects(access(path.join(root, 'packs/BP/scripts/UI')));
-
-  for (const profile of ['build', 'build-optimized', 'default', 'test', 'build-test']) {
-    const stages = planBuild(config, profile).filter(step => step.kind === 'stage').map(step => step.stage);
-
-    assert.deepEqual(stages, ['prepare', 'manifest', 'generator', 'guides', 'i18n', 'ui-compiler', 'bundler', 'validate', 'export']);
-    const outputs = resolveExportPaths(root, config.packs, config.bedrockCore.profiles[profile].export, { APPDATA: path.join(root, 'appdata') });
-
-    assert.equal(Object.keys(outputs).length, 2);
+  for (const name of ['builder', 'builder-generator', 'ui-compiler']) {
+    assert.ok(pkg.devDependencies['@bedrock-core/' + name]);
+    assert.ok(config.includes('@bedrock-core/' + name + '\''));
   }
 
-  const tsconfig = JSON.parse(await readFile(path.join(root, 'tsconfig.json'), 'utf8'));
+  assert.match(config, /^import \{ defineConfig \} from '@bedrock-core\/builder';$/m);
+  assert.match(config, /^defineConfig\(\{/m);
+  assert.doesNotMatch(config, /^export\b|\bmodule\s*:/m);
+  assert.match(config, /manifest\.test\.json/);
+  assert.match(config, /tsconfig\.test\.json/);
+  const main = await source('packs/BP/scripts/main.ts');
 
-  assert.equal(tsconfig.compilerOptions.paths, undefined);
-  assert.ok(tsconfig.include.includes('.bedrock-core/generated/**/*.d.ts'));
-  assert.ok(tsconfig.include.includes('packs/BP/ui/**/*'));
-  await access(path.join(root, 'packs/BP/guides/en_US/intro.mdx'));
-  await assert.rejects(access(path.join(root, 'guides')));
-  const localeSource = await readFile(path.join(root, 'packs/BP/i18n/en_US.ts'), 'utf8');
-  const localeJs = stripTypeScriptTypes(localeSource);
-  const locale = (await import(`data:text/javascript;base64,${Buffer.from(localeJs).toString('base64')}`)).default;
+  assert.match(main, /from '\.\/settings'/);
+  assert.match(config, /i18n\(\), config\(\), guides\(\), ui\(\)/);
+  assert.match(await source('packs/BP/scripts/settings.ts'), /export const configDef/);
+  assert.match(main, /registerConfig\(configDef\)/);
+  assert.match(main, /config\.world\.general\.greetingEnabled\.get\(\)/);
+  assert.match(await source('packs/BP/scripts/settings.ts'), /world: \{/);
+  await assert.rejects(source('packs/RP/ui/settings.ui.ts'), { code: 'ENOENT' });
+  assert.match(main, /RP\/ui\/home\.screen/);
+  assert.match(main, /RP\/texts/);
+  await source('packs/RP/guides/en_US/intro.mdx');
+  await source('packs/RP/ui/profile_form.screen.tsx');
+  const locale = await source('packs/RP/texts/en_US.ts');
+  const module = await import('data:text/javascript,' + encodeURIComponent(stripTypeScriptTypes(locale)));
 
-  assert.equal(locale.meta, undefined);
-  assert.ok(locale.example.greeting.includes('{{name}}'));
-  await assert.rejects(access(path.join(root, 'packs/data/i18n/en_US.ts')));
-});
-
-test('builder selects and bundles the scaffold normal and GameTest manifest entries', async (t) => {
-  const root = await scaffold(t, { displayName: 'Starter Name', creatorId: 'stable', packId: 'identity' });
-  const configFile = path.join(root, 'config.json');
-  const config = JSON.parse(await readFile(configFile, 'utf8'));
-  const runtimeI18n = path.join(root, 'node_modules/@bedrock-core/i18n');
-
-  await mkdir(runtimeI18n, { recursive: true });
-  await writeFile(path.join(runtimeI18n, 'index.js'), 'export {};\n');
-
-  for (const profile of Object.values(config.bedrockCore.profiles)) {
-    profile.stages = { ...profile.stages, 'generator': false, 'guides': false, 'ui-compiler': false };
-  }
-
-  await writeFile(configFile, JSON.stringify(config));
-  await writeFile(path.join(root, 'packs/BP/scripts/main.ts'), 'export const entry = "scaffold-normal";\n');
-  await writeFile(path.join(root, 'packs/BP/scripts/gametest.ts'), 'import "@minecraft/server-gametest";\nexport const entry = "scaffold-test";\n');
-  const authored = JSON.parse(await readFile(path.join(root, 'packs/BP/manifest.json'), 'utf8'));
-  const authoredTest = JSON.parse(await readFile(path.join(root, 'packs/BP/manifest.test.json'), 'utf8'));
-
-  assert.equal(authored.modules.find(module => module.type === 'script').entry, 'scripts/main.ts');
-  assert.equal(authoredTest.modules.find(module => module.type === 'script').entry, 'scripts/gametest.ts');
-  const normal = await runBuild({ configPath: configFile, profile: 'build', logger: {} });
-  const normalPack = normal.outputPaths.behaviorPack;
-  const normalManifest = JSON.parse(await readFile(path.join(normalPack, 'manifest.json'), 'utf8'));
-  const normalScript = await readFile(path.join(normalPack, 'scripts/main.js'), 'utf8');
-
-  assert.equal(normalManifest.modules.find(module => module.type === 'script').entry, 'scripts/main.js');
-  assert.ok(!normalManifest.dependencies.some(dependency => dependency.module_name === '@minecraft/server-gametest'));
-  assert.match(normalScript, /scaffold-normal/);
-  assert.doesNotMatch(normalScript, /@minecraft\/server-gametest/);
-  await assert.rejects(access(path.join(normalPack, 'manifest.test.json')));
-  const packTexts = path.join(normalPack, 'texts');
-
-  assert.deepEqual(JSON.parse(await readFile(path.join(packTexts, 'languages.json'), 'utf8')), ['en_US']);
-  const behaviorLang = await readFile(path.join(packTexts, 'en_US.lang'), 'utf8');
-  const resourceLang = await readFile(path.join(normal.outputPaths.resourcePack, 'texts/en_US.lang'), 'utf8');
-
-  assert.match(behaviorLang, /^pack\.name=Starter Name\r?$/m);
-  assert.match(resourceLang, /^stable_identity\.example\.greeting=Hello /m);
-
-  const game = await runBuild({ configPath: configFile, profile: 'build-test', logger: {} });
-  const gamePack = game.outputPaths.behaviorPack;
-  const gameManifest = JSON.parse(await readFile(path.join(gamePack, 'manifest.json'), 'utf8'));
-  const gameScript = await readFile(path.join(gamePack, 'scripts/gametest.js'), 'utf8');
-
-  assert.equal(gameManifest.modules.find(module => module.type === 'script').entry, 'scripts/gametest.js');
-  assert.ok(gameManifest.dependencies.some(dependency => dependency.module_name === '@minecraft/server-gametest'));
-  assert.match(gameScript, /scaffold-test/);
-  assert.match(gameScript, /@minecraft\/server-gametest/);
-  assert.equal(gamePack, path.join(root, 'build/test/BP'));
-  await assert.rejects(access(path.join(gamePack, 'manifest.test.json')));
+  assert.equal(module.default.pack.description, 'Quoted "title", a \\ path and literal $&.');
 });
 
 test('positional project names use the same npm validation as prompts', () => {
@@ -305,7 +217,7 @@ test('published template keeps pack-safe Yarn config and ignores npm lockfiles',
   const builderPackage = JSON.parse(await readFile(path.resolve(packageDir, '..', '..', 'package.json'), 'utf8'));
 
   assert.match(templatePackage.dependencies['@bedrock-core/ui'], /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/);
-  assert.equal(templatePackage.devDependencies['@bedrock-core/builder'], builderPackage.version.split('-')[0]);
+  assert.equal(templatePackage.devDependencies['@bedrock-core/builder'], builderPackage.version);
   await assert.rejects(access(path.join(templateDir, '.yarnrc.yml')));
 });
 

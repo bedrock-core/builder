@@ -1,11 +1,12 @@
 {
   "compilerOptions": {
     "target": "ESNext",
-    "module": "NodeNext",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "jsx": "react-jsx",
+    "jsxImportSource": "@bedrock-core/ui",
     "strict": true,
     "noEmit": true,
-    "verbatimModuleSyntax": true,
-    "allowImportingTsExtensions": true,
     "resolveJsonModule": true,
     "types": [
       "node"

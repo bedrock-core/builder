@@ -1,0 +1,9 @@
+{
+  format_version: 3,
+  namespace: 'json_compat',
+  header: {
+    name: 'JSON compatibility', description: 'Pack formats', version: '1.0.0',
+    uuid: 'b17e5f80-342d-4ed3-84f3-f053270278c1', min_engine_version: '1.26.50',
+  },
+  modules: [{type: 'resources', uuid: 'a62473a1-beb2-4403-8db6-143db82dec14'}],
+}

@@ -1,22 +1,25 @@
 {
   "name": "@bedrock-core/builder-validation",
-  "version": "0.3.0",
+  "version": "1.0.0-beta.1",
   "type": "module",
   "description": "Standalone pack content validation against native Bedrock document types",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./content": "./src/content.ts"
   },
   "engines": {
-    "node": ">=26.13.0"
+    "node": ">=26.15.1"
   },
   "dependencies": {
     "@bedrock-core/bedrock-types": "workspace:*",
+    "@minecraft/creator-tools": "0.22.0",
     "jsonc-parser": "3.3.1",
+    "react": "18.3.1",
     "typescript-native": "npm:typescript@7.1.0-beta"
   },
   "license": "MIT",
   "files": [
-    "dist/**",
+    "dist/src/**",
     "./README.md",
     "./LICENSE"
   ],
@@ -25,6 +28,10 @@
       ".": {
         "types": "./dist/src/index.d.ts",
         "default": "./dist/src/index.js"
+      },
+      "./content": {
+        "types": "./dist/src/content.d.ts",
+        "default": "./dist/src/content.js"
       }
     },
     "access": "public"
@@ -33,5 +40,16 @@
     "type": "git",
     "url": "git+https://github.com/bedrock-core/builder.git",
     "directory": "packages/validation"
+  },
+  "peerDependencies": {
+    "@bedrock-core/builder": "^1.0.0-beta.1"
+  },
+  "peerDependenciesMeta": {
+    "@bedrock-core/builder": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@bedrock-core/builder": "workspace:*"
   }
 }

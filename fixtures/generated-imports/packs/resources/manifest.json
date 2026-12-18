@@ -1,0 +1,14 @@
+{
+  "format_version": 3,
+  "header": {
+    "name": "Builder resources fixture",
+    "description": "Destinations for authored and generated content",
+    "uuid": "7ff39297-c915-426f-8ca6-f071e56fb93d",
+    "version": "1.0.0",
+    "min_engine_version": "1.26.50"
+  },
+  "metadata": { "authors": ["@bedrock-core"] },
+  "modules": [
+    { "type": "resources", "uuid": "71b21060-1ed3-4ee0-9c06-310bb4e73ad4", "version": "1.0.0" }
+  ]
+}

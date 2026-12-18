@@ -1,33 +1,24 @@
 {
   "compilerOptions": {
-    "target": "ESNext",
     "module": "NodeNext",
-    "strict": true,
-    "noEmit": true,
-    "allowImportingTsExtensions": true,
-    "erasableSyntaxOnly": true,
-    "verbatimModuleSyntax": true,
-    "resolveJsonModule": true,
+    "target": "ESNext",
     "types": [
       "node"
     ],
-    "skipLibCheck": false
+    "strict": true,
+    "noEmit": true,
+    "erasableSyntaxOnly": true,
+    "allowImportingTsExtensions": true
   },
   "include": [
-    "src/**/*.ts",
-    "bin/**/*.ts",
-    "scripts/**/*.ts",
-    "examples/**/*.ts",
-    "packages/**/*.ts"
+    "src",
+    "scripts",
+    "test",
+    "packages/generator/src",
+    "packages/validation/src"
   ],
   "exclude": [
     "**/node_modules/**",
-    "**/dist/**",
-    "packages/cli/templates/**",
-    "examples/generator-project/**",
-    "examples/i18n-project/**",
-    "examples/guides-project/**",
-    "packages/bedrock-types/types/**",
-    "packages/asset-maps/tests/**"
+    "**/dist/**"
   ]
 }

@@ -1,12 +1,13 @@
 {
-	"$schema": "https://bedrock-core.drav.dev/schemas/builder/beta/pack-manifest.schema.json",
   "format_version": 3,
   "namespace": "{{CREATOR_ID}}_{{PACK_ID}}",
   "header": {
     "name": "pack.name",
     "description": "pack.description",
     "uuid": "{{RP_HEADER_UUID}}",
-    "pack_scope": "world"
+    "pack_scope": "world",
+    "version": "1.0.0",
+    "min_engine_version": "1.26.50"
   },
   "modules": [
     {
@@ -20,6 +21,9 @@
     }
   ],
   "metadata": {
-    "product_type": "addon"
+    "product_type": "addon",
+    "authors": [
+      "{{AUTHOR}}"
+    ]
   }
 }

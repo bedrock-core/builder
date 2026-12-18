@@ -1,0 +1,12 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "allowImportingTsExtensions": true
+  },
+  "include": [
+    "config.mts",
+    "packs/*/entities/**/*.ts",
+    "packs/*/loot_tables/**/*.ts",
+    "shared/**/*.ts"
+  ]
+}

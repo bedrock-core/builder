@@ -1,30 +1,21 @@
-import { readFile, writeFile } from 'node:fs/promises';
-import path from 'node:path';
-import type { BuildContext } from '@bedrock-core/builder-plugin';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { definePlugin } from '@bedrock-core/builder';
 
-export const requirements = { modules: ['data'] };
+export default definePlugin({
+  name: 'items',
+  configResolved(api) {
+    const source = join(api.root, 'items.json');
 
-export async function run(context: BuildContext, settings: { consume?: boolean }) {
-  const pack = context.pack;
+    api.observe([source]);
 
-  if (!pack) {
-    throw new Error('The items plugin requires a current pack');
-  }
+    return {
+      async finalize(context) {
+        const data = JSON.parse(await readFile(source, 'utf8'));
 
-  const id = `items:${pack.id}`;
-
-  if (settings.consume) {
-    const data = await readFile(context.artifact(id).path, 'utf8');
-
-    await writeFile(path.join(pack.path, 'generated-items.json'), data);
-
-    return;
-  }
-
-  context.registerDependency('items.json');
-  const items = JSON.parse(await readFile(path.join(context.stagedRoot, 'items.json'), 'utf8'));
-  const generated = path.join(context.generatedDir, `items-${pack.id}.json`);
-
-  await writeFile(generated, JSON.stringify(items));
-  await context.registerArtifact(id, generated);
-}
+        context.emit({ kind: 'json', pack: context.pack.id, path: 'generated-items.json',
+          value: data });
+      },
+    };
+  },
+});

@@ -1,6 +1,6 @@
 {
   "name": "@bedrock-core/builder-generator",
-  "version": "0.3.0",
+  "version": "1.0.0-beta.1",
   "type": "module",
   "description": "Standalone typed TS/JS content generation for @bedrock-core projects",
   "exports": {
@@ -9,16 +9,11 @@
     "./plugin": "./src/plugin.ts"
   },
   "engines": {
-    "node": ">=26.13.0"
-  },
-  "dependencies": {
-    "@bedrock-core/builder-bundler": "workspace:*",
-    "@bedrock-core/builder-plugin": "workspace:*",
-    "typescript-native": "npm:typescript@7.1.0-beta"
+    "node": ">=26.15.1"
   },
   "license": "MIT",
   "files": [
-    "dist/**",
+    "dist/src/**",
     "./README.md",
     "./LICENSE"
   ],
@@ -43,5 +38,11 @@
     "type": "git",
     "url": "git+https://github.com/bedrock-core/builder.git",
     "directory": "packages/generator"
+  },
+  "peerDependencies": {
+    "@bedrock-core/builder": "^1.0.0-beta.1"
+  },
+  "devDependencies": {
+    "@bedrock-core/builder": "workspace:*"
   }
 }

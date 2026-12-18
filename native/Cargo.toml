@@ -1,0 +1,35 @@
+[package]
+name = "bedrock_core_builder_native"
+version = "0.0.0"
+edition = "2024"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+dragonbox_ecma = "0.1"
+dunce = "1.0"
+globset = "0.4"
+json5 = "1.3.7"
+napi = { version = "3.16.3", default-features = false, features = ["napi6"] }
+napi-derive = "3.7.2"
+oxc_allocator = "0.122"
+oxc_ast = "0.122"
+oxc_parser = "0.122"
+oxc_semantic = "0.122"
+oxc_span = "0.122"
+oxc_resolver = "11"
+regex-automata = { version = "0.4", default-features = false, features = ["meta", "syntax", "std"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = { version = "1.0", features = ["preserve_order", "raw_value"] }
+sha2 = "0.10"
+tempfile = "3"
+uuid = "1"
+walkdir = "2"
+
+[build-dependencies]
+napi-build = "2.7.0"
+
+[dev-dependencies]
+# The Rust test executable runs outside Node, so it must resolve Node-API symbols dynamically.
+napi = { version = "3.16.3", default-features = false, features = ["dyn-symbols"] }

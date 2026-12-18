@@ -1,4 +1,6 @@
-export function createLootTable(item: string): LootTable {
+import type { LootTableDocument } from '@bedrock-core/bedrock-types';
+
+export function createLootTable(item: string): LootTableDocument {
   return {
     pools: [
       {

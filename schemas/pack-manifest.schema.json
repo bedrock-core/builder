@@ -1,173 +1,43 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "@bedrock-core authored pack manifest",
-  "description": "Native manifest v3 fields, inheritance and pack-owned addon metadata.",
+  "description": "A Bedrock v3 pack manifest authored for @bedrock-core Builder.",
   "type": "object",
-  "if": {
-    "not": {
-      "required": [
-        "extends"
-      ]
-    }
-  },
+  "if": { "not": { "required": ["extends"] } },
   "then": {
-    "required": [
-      "format_version",
-      "header",
-      "modules"
-    ]
-  },
-  "properties": {
-    "$schema": {
-      "type": "string"
-    },
-    "extends": {
-      "type": "string",
-      "pattern": "^\\.\\.?[/\\\\]"
-    },
-    "format_version": {
-      "const": 3
-    },
-    "namespace": {
-      "$ref": "#/definitions/namespace"
-    },
-    "thumbnail": {
-      "type": "string",
-      "minLength": 1,
-      "description": "PNG path relative to the behavior pack or its selected resource pack."
-    },
-    "optionalDependencies": {
-      "type": "array",
-      "uniqueItems": true,
-      "items": {
-        "$ref": "#/definitions/dependency"
-      },
-      "description": "Optional dependencies use the same authored objects as required dependencies and add no native load requirement."
-    },
-    "header": {
-      "type": "object",
+    "required": ["format_version", "header", "modules"],
+    "if": {
       "properties": {
-        "name": {
-          "type": "string",
-          "minLength": 1
-        },
-        "description": {
-          "type": "string"
-        },
-        "uuid": {
-          "$ref": "#/definitions/uuid"
-        },
-        "version": {
-          "type": "string",
-          "minLength": 1
-        },
-        "min_engine_version": {
-          "type": "string",
-          "minLength": 1
-        },
-        "base_game_version": {
-          "type": "string"
-        },
-        "pack_optimization_version": {
-          "type": "string"
-        },
-        "allow_random_seed": {
-          "type": "boolean"
-        },
-        "lock_template_options": {
-          "type": "boolean"
-        },
-        "platform_locked": {
-          "type": "boolean"
-        },
-        "pack_scope": {
-          "enum": [
-            "world",
-            "global",
-            "any"
-          ]
-        }
+        "modules": { "contains": { "properties": { "type": { "enum": ["data", "resources", "script"] } }, "required": ["type"] } }
       }
     },
+    "then": { "properties": { "header": { "required": ["min_engine_version"] } } }
+  },
+  "properties": {
+    "$schema": { "type": "string" },
+    "extends": {
+      "type": "string",
+      "pattern": "^\\.\\.?[/\\\\].+$",
+      "description": "Relative path to the parent manifest. Each top-level value in this file replaces that value in the parent."
+    },
+    "format_version": { "const": 3 },
+    "namespace": { "$ref": "#/definitions/namespace" },
+    "header": { "$ref": "#/definitions/header" },
+    "modules": { "type": "array", "minItems": 1, "items": { "$ref": "#/definitions/packModule" } },
+    "dependencies": { "type": "array", "items": { "$ref": "#/definitions/dependency" } },
+    "optionalDependencies": false,
     "metadata": {
       "type": "object",
       "properties": {
-        "authors": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "minLength": 1
-          }
-        },
-        "license": {
-          "type": "string"
-        },
-        "url": {
-          "type": "string"
-        },
-        "product_type": {
-          "type": "string"
-        },
-        "generated_with": {
-          "type": "object",
-          "additionalProperties": {
-            "$ref": "#/definitions/stringList"
-          }
-        }
+        "authors": { "$ref": "#/definitions/stringList" },
+        "license": { "type": "string" },
+        "url": { "type": "string" },
+        "product_type": { "type": "string" },
+        "generated_with": { "type": "object", "additionalProperties": { "$ref": "#/definitions/stringList" } }
       }
     },
-    "modules": {
-      "type": "array",
-      "minItems": 1,
-      "items": {
-        "type": "object",
-        "required": [
-          "type",
-          "uuid"
-        ],
-        "properties": {
-          "type": {
-            "enum": [
-              "data",
-              "resources",
-              "script",
-              "world_template",
-              "skin_pack"
-            ]
-          },
-          "uuid": {
-            "$ref": "#/definitions/uuid"
-          },
-          "version": {
-            "type": "string",
-            "minLength": 1
-          },
-          "description": {
-            "type": "string"
-          },
-          "language": {
-            "const": "javascript"
-          },
-          "entry": {
-            "type": "string",
-            "pattern": "^scripts/.+\\.(js|ts|tsx|mts|cts)$",
-            "description": "Authored script path. Builder compiles TypeScript entries and exports the corresponding .js path."
-          }
-        }
-      }
-    },
-    "dependencies": {
-      "type": "array",
-      "items": {
-        "$ref": "#/definitions/dependency"
-      }
-    },
-    "capabilities": {
-      "$ref": "#/definitions/stringList"
-    },
-    "has_education_metadata": {
-      "type": "boolean"
-    },
+    "capabilities": { "$ref": "#/definitions/stringList" },
+    "has_education_metadata": { "type": "boolean" },
     "subpacks": {
       "type": "array",
       "items": {
@@ -179,115 +49,73 @@
           "memory_performance_tier": { "type": "integer", "minimum": 0, "maximum": 5 }
         }
       }
-    }
+    },
+    "thumbnail": false
   },
   "definitions": {
-    "stringList": {
-      "type": "array",
-      "items": { "type": "string" }
-    },
+    "stringList": { "type": "array", "items": { "type": "string" } },
     "namespace": {
       "type": "string",
       "pattern": "^[a-z0-9_]+$",
-      "not": {
-        "const": "minecraft"
+      "not": { "const": "minecraft" }
+    },
+    "uuid": { "type": "string", "pattern": "^[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$" },
+    "version": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?:-(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(?:\\.(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$"
+    },
+    "header": {
+      "type": "object",
+      "required": ["name", "description", "uuid", "version"],
+      "properties": {
+        "name": { "type": "string", "pattern": "\\S" },
+        "description": { "type": "string" },
+        "uuid": { "$ref": "#/definitions/uuid" },
+        "version": { "$ref": "#/definitions/version" },
+        "min_engine_version": { "$ref": "#/definitions/version" },
+        "base_game_version": { "type": "string" },
+        "pack_optimization_version": { "type": "string" },
+        "pack_scope": { "type": "string" },
+        "allow_random_seed": { "type": "boolean" },
+        "lock_template_options": { "type": "boolean" },
+        "platform_locked": { "type": "boolean" }
       }
     },
-    "uuid": {
-      "type": "string",
-      "pattern": "^[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$"
+    "packModule": {
+      "type": "object",
+      "required": ["type", "uuid"],
+      "properties": {
+        "type": { "enum": ["data", "resources", "script", "world_template", "skin_pack"] },
+        "uuid": { "$ref": "#/definitions/uuid" },
+        "description": { "type": "string" },
+        "version": { "$ref": "#/definitions/version" },
+        "language": { "const": "javascript" },
+        "entry": {
+          "type": "string",
+          "pattern": "^scripts/(?:(?!\\.{1,2}/)[^/\\\\:*?\"<>|\\u0000-\\u001f]+/)*[^/\\\\:*?\"<>|\\u0000-\\u001f]+\\.(?:js|ts|tsx|mts|cts)$",
+          "not": { "pattern": "\\.d\\.(?:ts|mts|cts)$" },
+          "description": "An authored entry under scripts/. Builder publishes the bundle as JavaScript."
+        }
+      },
+      "if": { "properties": { "type": { "const": "script" } } },
+      "then": { "required": ["language", "entry"] },
+      "else": { "not": { "anyOf": [{ "required": ["language"] }, { "required": ["entry"] }] } }
     },
     "dependency": {
       "type": "object",
-      "not": {
-        "anyOf": [
-          {
-            "required": [
-              "pack"
-            ]
-          },
-          {
-            "required": [
-              "module"
-            ]
-          }
-        ]
-      },
       "properties": {
-        "uuid": {
-          "$ref": "#/definitions/uuid"
-        },
-        "namespace": {
-          "$ref": "#/definitions/namespace"
-        },
-        "module_name": {
-          "type": "string",
-          "minLength": 1
-        },
-        "optional": {
-          "type": "boolean"
-        },
-        "version": {
-          "type": "string",
-          "minLength": 1
-        }
+        "uuid": { "$ref": "#/definitions/uuid" },
+        "namespace": { "$ref": "#/definitions/namespace" },
+        "module_name": { "type": "string", "pattern": "\\S" },
+        "version": { "$ref": "#/definitions/version" },
+        "optional": false,
+        "pack": false,
+        "module": false
       },
-      "if": { "required": ["optional"] },
-      "then": { "required": ["module_name"] },
       "oneOf": [
-        {
-          "required": [
-            "namespace"
-          ],
-          "not": {
-            "anyOf": [
-              {
-                "required": [
-                  "uuid"
-                ]
-              },
-              {
-                "required": [
-                  "module_name"
-                ]
-              }
-            ]
-          }
-        },
-        {
-          "required": [
-            "uuid"
-          ],
-          "not": {
-            "required": [
-              "module_name"
-            ]
-          }
-        },
-        {
-          "required": [
-            "module_name"
-          ],
-          "not": {
-            "required": [
-              "uuid"
-            ]
-          },
-          "if": {
-            "properties": {
-              "module_name": {
-                "pattern": "^@minecraft/"
-              }
-            }
-          },
-          "then": {
-            "not": {
-              "required": [
-                "namespace"
-              ]
-            }
-          }
-        }
+        { "required": ["uuid"], "not": { "required": ["module_name"] } },
+        { "required": ["namespace"], "not": { "anyOf": [{ "required": ["uuid"] }, { "required": ["module_name"] }] } },
+        { "required": ["module_name"], "not": { "required": ["uuid"] } }
       ]
     }
   }

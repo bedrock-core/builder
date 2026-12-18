@@ -2,4 +2,4 @@
 
 Typed asset generation and script bundling.
 
-https://bedrock-core.drav.dev/docs/builder/guides/stages#generator
+https://bedrock-core.drav.dev/docs/builder/guides/generating-json

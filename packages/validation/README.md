@@ -1,5 +1,7 @@
 # @bedrock-core/builder-validation
 
-Check pack JSON syntax and document shapes using the native Bedrock types for the project target.
+[![npm](https://img.shields.io/npm/v/@bedrock-core/builder-validation)](https://www.npmjs.com/package/@bedrock-core/builder-validation)
 
-https://bedrock-core.drav.dev/docs/builder/api/validatePackContent
+Validate Bedrock pack content with native types and Minecraft Creator Tools.
+
+https://bedrock-core.drav.dev/docs/builder/guides/integrations#content-validation

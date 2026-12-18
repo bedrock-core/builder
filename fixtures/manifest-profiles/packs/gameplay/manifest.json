@@ -1,0 +1,30 @@
+{
+  "format_version": 3,
+  "$schema": "https://bedrock-core.drav.dev/schemas/builder/beta/pack-manifest.schema.json",
+  "namespace": "test_feature",
+  "header": {
+    "name": "pack.name",
+    "description": "Parity Game",
+    "uuid": "a08112e3-a974-4afe-b006-6afc6110fe59",
+    "version": "3.2.1",
+    "min_engine_version": "1.26.50"
+  },
+  "metadata": { "authors": ["Fixture Author"], "license": "MIT" },
+  "modules": [
+    {
+      "type": "script",
+      "language": "javascript",
+      "uuid": "2fe93c3d-6a50-41bf-843e-74c460936dea",
+      "entry": "scripts/main.ts"
+    }
+  ],
+  "dependencies": [
+    {
+      "namespace": "test_feature"
+    },
+    {
+      "module_name": "@minecraft/server",
+      "version": "1.0.0-beta"
+    }
+  ]
+}

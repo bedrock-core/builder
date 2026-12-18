@@ -1,0 +1,16 @@
+{
+  "format_version": 3,
+  "header": {
+    "name": "Workshop Markers",
+    "description": "Craftable workshop markers",
+    "uuid": "fba43ae1-e87e-4955-918f-be8fb7525d47",
+    "version": "1.2.0",
+    "min_engine_version": "1.26.50"
+  },
+  "modules": [
+    { "type": "data", "uuid": "5b44efcd-eee9-4c45-ade3-d43a1ce9f88d" }
+  ],
+  "dependencies": [
+    { "uuid": "7ff39297-c915-426f-8ca6-f071e56fb93d", "version": "1.2.0" }
+  ]
+}

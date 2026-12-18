@@ -67,7 +67,7 @@ async function processFile(
 ): Promise<void> {
   const content = await fs.readFile(sourcePath, 'utf-8');
   const isJson = sourcePath.endsWith('.json');
-  const isI18nTypeScript = sourcePath.endsWith(path.join('i18n', 'en_US.ts'));
+  const isI18nTypeScript = sourcePath.endsWith(path.join('texts', 'en_US.ts'));
   const processed = replaceVariables(content, variables, (_key, value) => {
     if (isJson) {
       // The placeholder is already inside a JSON string literal.
@@ -100,9 +100,10 @@ async function copyTemplate(
   variables: Record<string, string>,
   spinner: Ora,
   packageManager: PackageManager,
+  preset: ProjectPreset,
 ): Promise<void> {
   const filesToProcess = [
-    'config.json',
+    'config.mts',
     'package.json',
     'tsconfig.json',
     'eslint.config.mjs',
@@ -111,13 +112,13 @@ async function copyTemplate(
     'packs/BP/manifest.json',
     'packs/BP/manifest.test.json',
     'packs/BP/scripts/main.ts',
-    'packs/BP/ui/home.screen.tsx',
-    'packs/BP/ui/plan.tsx',
-    'packs/BP/ui/profile_form.screen.tsx',
+    'packs/RP/ui/home.screen.tsx',
+    'packs/RP/ui/plan.tsx',
+    'packs/RP/ui/profile_form.screen.tsx',
     'packs/BP/blocks/tutorial.block.ts',
     'packs/BP/entities/training_dummy.entity.ts',
     'packs/RP/manifest.json',
-    'packs/BP/i18n/en_US.ts',
+    'packs/RP/texts/en_US.ts',
   ];
 
   spinner.text = 'Copying template files...';
@@ -136,7 +137,9 @@ async function copyTemplate(
 
   // Then process files that need variable replacement
   for (const file of filesToProcess) {
-    const sourcePath = path.join(templateDir, file);
+    const sourcePath = file === 'config.mts' && preset !== 'full'
+      ? path.join(templateDir, '..', preset, file)
+      : path.join(templateDir, file);
     const targetPath = path.join(targetDir, file);
 
     if (await fs.pathExists(sourcePath)) {
@@ -421,7 +424,7 @@ function displayNextSteps(
   );
 
   console.info(
-    chalk.gray('  See packs/BP/ui/ to explore the starter screens and navigation.'),
+    chalk.gray('  See packs/RP/ui/ to explore the starter screens and navigation.'),
   );
 
   console.info('\n' + chalk.bold('Render pack:') + '\n');
@@ -528,8 +531,8 @@ export async function createProject(
     await fs.ensureDir(config.targetDir);
 
     // Copy and process template
-    await copyTemplate(templateDir, config.targetDir, variables, spinner, config.packageManager);
-    await applyPreset(config.targetDir, preset);
+    await copyTemplate(templateDir, config.targetDir, variables, spinner, config.packageManager, preset);
+    await applyPreset(config.targetDir, preset, variables.DISPLAY_NAME, variables.DESCRIPTION);
 
     spinner.text = 'Initializing Git repository...';
     const gitInitialized = await initializeGitRepository(config.targetDir);

@@ -5,7 +5,6 @@
     "moduleResolution": "Bundler",
     "strict": true,
     "noEmit": true,
-    "allowImportingTsExtensions": true,
     "erasableSyntaxOnly": true,
     "resolveJsonModule": true,
     "types": [
@@ -13,7 +12,6 @@
     ]
   },
   "include": [
-    "packs/**/*.ts",
-    "shared/**/*.ts"
+    "packs/*/scripts/**/*.ts"
   ]
 }

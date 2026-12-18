@@ -66,7 +66,7 @@ test('authored declarations resolve generated models through the package project
 
   assert.equal(config.errors.length, 0);
   assert.ok(config.fileNames.map(file => path.resolve(file)).includes(author));
-  assert.equal(config.options.skipLibCheck, false);
+  assert.equal(config.options.skipLibCheck ?? false, false);
   const model = ts.resolveModuleName('./geometry', author, config.options, ts.sys).resolvedModule;
 
   assert.equal(model && path.resolve(model.resolvedFileName), path.join(root, 'dist/models/geometry.d.ts'));

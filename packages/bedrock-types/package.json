@@ -24,7 +24,8 @@
     "prepack": "node src/build.ts",
     "typecheck": "node src/build.ts && tsc -p tsconfig.json",
     "test": "node --test test/*.test.ts",
-    "audit": "node src/audit.ts"
+    "audit": "node src/audit.ts",
+    "fixtures": "node fixtures/run.ts"
   },
   "devDependencies": {
     "@types/node": "25.9.9",

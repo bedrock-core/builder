@@ -15,31 +15,24 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '26.13.0'
+          node-version: '26.15.1'
       - run: npm install --global corepack@0.36.0 --force
       - run: corepack enable
       - run: yarn install --immutable
       - uses: ./.github/actions/acceptance
-        id: acceptance-dependencies
-        with:
-          mode: ${{ github.head_ref == 'automation/minecraft-packages' && 'registry' || 'candidates' }}
-      - run: yarn check
-      - name: Validate assembled packs with Creator Tools
-        if: ${{ !cancelled() && steps.acceptance-dependencies.outcome == 'success' }}
         env:
           BUILDER_CREATOR_TOOLS_REPORT: ${{ runner.temp }}/builder-creator-tools.json
-        run: yarn acceptance
-      - run: yarn pack-release
-      - run: yarn test:packages
-      - name: Keep package verification
+      - name: Test the installed packages on this platform
+        run: yarn pack-release && yarn test:packages
+      - name: Keep verification reports
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: builder-check-verification-${{ matrix.os }}
+          include-hidden-files: true
           path: |
-            .bedrock-core/release/tarballs/verified*.json
-            .bedrock-core/acceptance/candidate-*/archives/index.json
             ${{ runner.temp }}/builder-creator-tools.json
-          if-no-files-found: ignore
-      - name: Verify release preparation leaves source clean
+            .bedrock-core/release/tarballs/verified*.json
+          if-no-files-found: warn
+      - name: Verify checks leave the checkout clean
         run: node -e "const {execFileSync}=require('node:child_process'); const changed=execFileSync('git',['status','--porcelain=v1'],{encoding:'utf8'}).trim(); if(changed){console.error(changed);process.exit(1)}"

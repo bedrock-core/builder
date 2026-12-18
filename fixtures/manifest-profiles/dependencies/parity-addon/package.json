@@ -1,0 +1,8 @@
+{
+  "name": "parity-addon",
+  "version": "1.0.0",
+  "exports": {
+    ".": "./index.js",
+    "./manifest.json": "./manifest.json"
+  }
+}

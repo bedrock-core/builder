@@ -1,0 +1,4 @@
+{
+  // Preserve the authored UI definition alongside the compiled screen.
+  "ui_defs": ["ui/shared.json"],
+}

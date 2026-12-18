@@ -1,5 +1,9 @@
 # @bedrock-core/builder-generator
 
+## 1.0.0-beta.1
+
+- Generate pack documents from typed templates with the Builder plugin API.
+
 ## 0.3.0
 
 ### Minor Changes

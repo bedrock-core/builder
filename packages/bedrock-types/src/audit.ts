@@ -13,7 +13,7 @@ const confirmationsFile = path.join(root, 'confirmed-issues.json');
 
 type Confirmations = Record<string, { reason: string; issues: string[] }[]>;
 
-export async function auditRelease(version: string, creatorTools?: string) {
+export async function auditRelease(version: string, creatorToolsRoot = root) {
   const releases = await readReleases();
   const release = Object.hasOwn(releases, version) ? releases[version] : undefined;
 
@@ -61,24 +61,22 @@ export async function auditRelease(version: string, creatorTools?: string) {
   }, null, 2) + '\n');
   console.info(`Vanilla ${version} (${release.samplesTag}) ${JSON.stringify(counts)}`);
 
-  if (creatorTools) {
-    const comparison = await compareCreatorTools(archive, output, documents, creatorTools);
-    const summary = comparison.report.rules.length
-      ? {
-          typePassWithCreatorFinding: comparison.documents.filter(file => file.typeStatus === 'passed' && file.creatorRules.length).length,
-          typeFailureWithoutCreatorFinding: comparison.documents.filter(file => file.typeStatus === 'type-error' && !file.creatorRules.length).length,
-          bothFlagged: comparison.documents.filter(file => file.typeStatus === 'type-error' && file.creatorRules.length).length,
-        }
-      : undefined;
+  const comparison = await compareCreatorTools(archive, output, documents, creatorToolsRoot, release.schemaVersion);
+  const summary = comparison.report.rules.length
+    ? {
+        typePassWithCreatorFinding: comparison.documents.filter(file => file.typeStatus === 'passed' && file.creatorRules.length).length,
+        typeFailureWithoutCreatorFinding: comparison.documents.filter(file => file.typeStatus === 'type-error' && !file.creatorRules.length).length,
+        bothFlagged: comparison.documents.filter(file => file.typeStatus === 'type-error' && file.creatorRules.length).length,
+      }
+    : undefined;
 
-    await writeFile(path.join(output, 'creator-tools.json'), JSON.stringify({ version, summary, ...comparison }, null, 2) + '\n');
+  await writeFile(path.join(output, 'creator-tools.json'), JSON.stringify({ version, summary, ...comparison }, null, 2) + '\n');
 
-    if (!summary) {
-      throw new Error(comparison.report.diagnostics[0]?.message ?? 'Creator Tools comparison returned no rules');
-    }
-
-    console.info(`Creator Tools ${comparison.report.version ?? 'unavailable'} ${JSON.stringify(summary)}`);
+  if (!summary) {
+    throw new Error(comparison.report.diagnostics[0]?.message ?? 'Creator Tools comparison returned no rules');
   }
+
+  console.info(`Creator Tools ${comparison.report.version} ${JSON.stringify(summary)}`);
 
   return { counts, issues, resolved, outputPath };
 }
