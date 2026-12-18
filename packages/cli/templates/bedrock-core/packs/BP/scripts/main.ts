@@ -20,7 +20,7 @@ const { config } = core.register({
 // Server-resolved text: t() returns the filled string in this player's
 // language (locale chain: per-player override → client locale → default).
 world.afterEvents.playerSpawn.subscribe(({ player, initialSpawn }) => {
-  if (!initialSpawn || !config.server.get().general.greetingEnabled) {
+  if (!initialSpawn || !config.world.general.greetingEnabled.get()) {
     return;
   }
 

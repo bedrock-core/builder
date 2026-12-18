@@ -179,6 +179,8 @@ test('full starter connects the pack plugins, screens and test manifest', async 
   assert.match(config, /i18n\(\), config\(\), guides\(\), ui\(\)/);
   assert.match(await source('packs/BP/scripts/settings.ts'), /export const configDef/);
   assert.match(main, /registerConfig\(configDef\)/);
+  assert.match(main, /config\.world\.general\.greetingEnabled\.get\(\)/);
+  assert.match(await source('packs/BP/scripts/settings.ts'), /world: \{/);
   await assert.rejects(source('packs/RP/ui/settings.ui.ts'), { code: 'ENOENT' });
   assert.match(main, /RP\/ui\/home\.screen/);
   assert.match(main, /RP\/texts/);

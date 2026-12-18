@@ -1,8 +1,8 @@
 export const configDef = {
-  server: {
+  world: {
     general: {
       $label: 'General',
-      $description: 'Basic behavior for everyone on the world.',
+      $description: 'Basic behavior for everyone in the world.',
       greetingEnabled: { type: 'toggle', default: true, label: 'Greeting Enabled' },
       greetingColor: { type: 'select', default: 'yellow', options: ['yellow', 'green', 'aqua'], label: 'Greeting Color' },
     },
