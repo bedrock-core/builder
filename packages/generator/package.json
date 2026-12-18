@@ -9,7 +9,7 @@
     "./plugin": "./src/plugin.ts"
   },
   "engines": {
-    "node": ">=26.13.0"
+    "node": ">=26.15.1"
   },
   "license": "MIT",
   "files": [

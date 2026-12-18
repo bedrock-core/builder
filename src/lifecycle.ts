@@ -1,5 +1,5 @@
-import type { BuildHooks, BuildPlugin, PackInfo, PluginContext, HookOrder, PackSelection, GeneratePackContext, PublishedPackContext, TransformFileContext } from './index.ts';
-import { eligible, entries, fileSelector, ordered, parallel } from './hooks.ts';
+import type { BuildHooks, BuildPlugin, FileRef, PackInfo, PluginContext, HookOrder, PackSelection, GeneratePackContext, PublishedPackContext, TransformFileContext } from './index.ts';
+import { eligible, entries, type HookRegistry, ordered, parallel } from './hooks.ts';
 import type { selectPlugins } from './plugin-packs.ts';
 
 type Application = ReturnType<typeof selectPlugins>[number];
@@ -7,7 +7,7 @@ type Declaration = { name: string; order?: HookOrder };
 type Task = Declaration & { run(): Promise<void> };
 type Selected = Declaration & { pack: PackInfo };
 type FileTransform = Selected & {
-  paths: Set<string>;
+  files: readonly FileRef[];
   run(context: TransformFileContext, content: string): Promise<string | null | void>;
   api: PluginContext;
 };
@@ -80,7 +80,7 @@ export class Lifecycle {
     }
   }
 
-  register(plugin: BuildPlugin, owners: readonly PackInfo[], api: PluginContext) {
+  register(plugin: BuildPlugin, owners: readonly PackInfo[], api: PluginContext, registry: HookRegistry) {
     for (const hook of entries(plugin.buildStart, 'buildStart')) {
       this.starts.push({ name: plugin.name, order: hook.order, run: async () => hook.handler.call(api, api) });
     }
@@ -90,12 +90,16 @@ export class Lifecycle {
     }
 
     for (const hook of entries(plugin.transformFile, 'transformFile')) {
-      const select = fileSelector(hook.filter, plugin.name);
+      const selected = registry.select(owners, hook, plugin.name);
 
-      for (const pack of owners.filter(pack => eligible(pack, hook, plugin.name))) {
-        const paths = new Set(select(pack.files).map(file => file.path));
+      for (const pack of owners) {
+        const files = selected.get(pack.id);
 
-        this.transforms.push({ name: plugin.name, pack, paths, order: hook.order, api,
+        if (!files?.length) {
+          continue;
+        }
+
+        this.transforms.push({ name: plugin.name, pack, files, order: hook.order, api,
           run: async (context, content) => hook.handler.call(context, content, context.file.path) });
       }
     }

@@ -94,6 +94,24 @@ export interface ModuleEvaluation {
   modules?: Record<string, EvaluatedModule>;
 }
 
+export interface FindCallsOptions {
+  /** Exact module specifier and exported name, before local aliasing. */
+  readonly from: string;
+  readonly imported: string;
+  /** Defaults to the current pack. May also be a directly linked pack. */
+  readonly pack?: PackInfo;
+}
+
+export interface ImportedCall {
+  readonly file: FileRef;
+  /** One-based source line and UTF-16 column. */
+  readonly line: number;
+  readonly column: number;
+  readonly argumentCount: number;
+  /** Read a zero-based argument as static JSON without running the script. */
+  evaluateArgument(index: number): Promise<JsonValue>;
+}
+
 export interface FileContext {
   readonly files: readonly FileRef[];
   readonly pack: PackInfo;
@@ -109,6 +127,8 @@ export interface FileContext {
   readArtifact(id: string, options: { optional: true }): JsonValue | undefined;
   evaluate(file: FileRef, options?: { export?: string }): Promise<JsonValue>;
   evaluateModule(file: FileRef, options?: ModuleEvaluationOptions): Promise<ModuleEvaluation>;
+  /** Find imported calls in the static module graph rooted at the pack's script entries. */
+  findCalls(options: FindCallsOptions): Promise<readonly ImportedCall[]>;
   /** Persist derived data identified by a complete plugin content key. */
   reuse<T>(name: string, key: unknown, compute: (watchFile: (path: string) => Promise<void>, context: FileContext) => T | Promise<T>): Promise<T>;
   /** Omit these absolute source paths from the copied output. */

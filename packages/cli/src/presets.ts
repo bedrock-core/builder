@@ -25,7 +25,7 @@ export async function applyPreset(root: string, preset: ProjectPreset, displayNa
     await fs.remove(path.join(root, directory));
   }
 
-  for (const name of ['builder-generator', 'ui-compiler', 'server-plugin', 'bedrock-types']) {
+  for (const name of ['builder-generator', 'ui-compiler', 'bedrock-types']) {
     delete pkg.devDependencies['@bedrock-core/' + name];
   }
 
@@ -67,7 +67,7 @@ export async function applyPreset(root: string, preset: ProjectPreset, displayNa
     await fs.writeJson(path.join(root, 'tsconfig.json'), { compilerOptions: { noEmit: true }, include: ['.bedrock-core/generated/**/*.d.ts'] }, { spaces: 2 });
   } else {
     await fs.remove(path.join(root, 'packs/RP'));
-    await fs.remove(path.join(root, 'packs/BP/scripts/settings.ui.ts'));
+    await fs.remove(path.join(root, 'packs/BP/scripts/settings.ts'));
 
     for (const name of ['manifest.json', 'manifest.test.json']) {
       const file = path.join(root, 'packs/BP', name);

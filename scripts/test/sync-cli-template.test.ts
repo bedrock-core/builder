@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, writeFileSync, readFileSync, rmSync } from 'nod
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { syncBuilderTemplate, syncCliTemplate } from '../sync-cli-template.mjs';
+import { syncBuilderTemplate, syncCliTemplate } from '../sync-cli-template.ts';
 
 test('template synchronization follows each owning package and keeps Navigation independent', (t) => {
   const directory = mkdtempSync(path.join(tmpdir(), 'cli-version-sync-'));
@@ -12,7 +12,7 @@ test('template synchronization follows each owning package and keeps Navigation 
   const root = path.join(directory, 'builder');
   const template = 'builder/packages/cli/templates/bedrock-core';
 
-  const put = (file, data) => {
+  const put = (file: string, data: unknown) => {
     const target = path.join(directory, file);
 
     mkdirSync(path.dirname(target), { recursive: true });
@@ -24,7 +24,6 @@ test('template synchronization follows each owning package and keeps Navigation 
     ['builder/packages/generator/package.json', '0.2.0'],
     ['builder/packages/bedrock-types/package.json', '26.50.5'],
     ['ui/packages/ui-compiler/package.json', '0.5.0'],
-    ['server/packages/server-plugin/package.json', '0.1.1'],
     ['ui/package.json', '0.13.0'],
     ['ui/packages/navigation/package.json', '0.14.0'],
     ['ui/packages/ore-styled/package.json', '0.10.0'],
@@ -57,7 +56,7 @@ test('template synchronization follows each owning package and keeps Navigation 
   assert.equal(pkg.dependencies['@bedrock-core/ui'], '0.13.0');
   assert.equal(pkg.dependencies['@bedrock-core/ui-runtime'], '0.13.1');
   assert.equal(pkg.devDependencies['@bedrock-core/ui-compiler'], '0.5.0');
-  assert.equal(pkg.devDependencies['@bedrock-core/server-plugin'], '0.1.1');
+  assert.equal(pkg.devDependencies['@bedrock-core/server-plugin'], undefined);
   assert.equal(pkg.devDependencies.eslint, '^10.3.0');
   assert.equal(pkg.devDependencies['eslint-plugin-react-hooks'], '7.1.1');
   assert.equal(pkg.dependencies['@bedrock-core/config'], '^0.4.0');

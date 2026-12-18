@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { readdir, readFile, realpath, stat } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { dirname, extname, isAbsolute, resolve } from 'node:path';
 import { deserialize, serialize } from 'node:v8';
 import { jsonExtension, parseJson } from './json.ts';
@@ -8,39 +8,15 @@ import type { BuildCacheStorage } from './native.ts';
 
 export const cacheDirectory = '.bedrock-core/cache/build';
 export type ObserveFiles = (files: readonly string[]) => void;
-export type ReadValue = (kind: 'overlay' | 'artifact' | 'module', key: string) => unknown;
+type ValueKind = 'overlay' | 'artifact' | 'module' | 'discovery';
+export type ReadValue = (kind: ValueKind, key: string) => unknown;
 
-type Input = { kind: 'file' | 'path' | 'overlay' | 'artifact' | 'module'; key: string; digest: string };
+type Input = { kind: 'file' | 'path' | ValueKind; key: string; digest: string };
 type Record<T> = { inputs: Input[]; value: T };
 
 export const digest = (data: string | Buffer) => createHash('sha256').update(data).digest('hex');
 const valueDigest = (value: unknown) => digest(JSON.stringify([value === undefined, value]));
 const inputKey = (kind: Input['kind'], key: string) => kind + ':' + key;
-
-async function fingerprint(kind: 'file' | 'path', path: string): Promise<string> {
-  try {
-    const actual = await realpath(path);
-    const info = await stat(actual);
-
-    if (kind === 'file' && info.isDirectory()) {
-      const entries = await readdir(actual, { withFileTypes: true });
-
-      return valueDigest([actual, entries.map(entry => [entry.name, entry.isFile(), entry.isDirectory()]).sort()]);
-    }
-
-    if (!info.isFile() || kind === 'path') {
-      return valueDigest([actual, info.isFile(), info.isDirectory()]);
-    }
-
-    return valueDigest([actual, digest(await readFile(actual))]);
-  } catch (error) {
-    if (['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? '')) {
-      return 'missing';
-    }
-
-    throw error;
-  }
-}
 
 export class InputTrace {
   readonly inputs = new Map<string, Input>();
@@ -55,8 +31,8 @@ export class InputTrace {
     this.reusable = record;
   }
 
-  file(path: string) {
-    return this.#visit('file', path);
+  file(path: string, snapshot?: string) {
+    return this.#visit('file', path, snapshot);
   }
 
   path(path: string) {
@@ -113,7 +89,7 @@ export class InputTrace {
     }
   }
 
-  value(kind: 'overlay' | 'artifact' | 'module', key: string, value: unknown) {
+  value(kind: ValueKind, key: string, value: unknown) {
     if (this.#record) {
       this.#add({ kind, key, digest: valueDigest(value) });
     }
@@ -133,19 +109,19 @@ export class InputTrace {
     inputs.forEach(input => this.#add(input));
   }
 
-  async #visit(kind: 'file' | 'path', key: string) {
+  async #visit(kind: 'file' | 'path', key: string, snapshot?: string) {
     if (!isAbsolute(key)) {
       throw new Error('Expected an absolute input path: ' + key);
     }
 
     this.track([key]);
 
-    if (!this.#record || this.inputs.has(inputKey(kind, key))) {
+    if (!this.#record || (snapshot === undefined && this.inputs.has(inputKey(kind, key)))) {
       return;
     }
 
     try {
-      this.#add({ kind, key, digest: await fingerprint(kind, key) });
+      this.#add({ kind, key, digest: snapshot ?? await native.fingerprintInput(key, kind === 'file') });
     } catch {
       // Unreadable observations cannot prove a result is reusable.
       this.reusable = false;
@@ -188,7 +164,7 @@ export class BuildCache {
   }
 
   async run<T>(identity: unknown, enabled: boolean, compute: (trace: InputTrace) => Promise<T>) {
-    const key = this.#storage && enabled ? valueDigest([2, process.versions.node, process.platform, identity]) : undefined;
+    const key = this.#storage && enabled ? valueDigest([3, process.versions.node, process.platform, identity]) : undefined;
     const trace = this.trace(key !== undefined);
 
     if (key) {
@@ -243,7 +219,7 @@ export class BuildCache {
 
         const key = inputKey(input.kind, input.key);
         const saved = reuse ? this.#snapshots.get(key) : undefined;
-        const current = saved ?? fingerprint(input.kind, input.key);
+        const current = saved ?? native.fingerprintInput(input.key, input.kind === 'file');
 
         if (reuse && !saved) {
           this.#snapshots.set(key, current);

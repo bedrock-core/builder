@@ -28,7 +28,7 @@ export default definePlugin({
 });
 ```
 
-A plugin filter selects the packs for all its hooks. A plugin-level `id` requires at least one matching file in the pack. A hook filter narrows that hook's work. Use `when(pack)` for additional synchronous checks such as a manifest namespace. File IDs use pack-relative paths with forward slashes. Globs run in Rust and regular expressions run in JavaScript. Exclusions win.
+A plugin filter selects the packs for all its hooks. A plugin-level `id` requires at least one matching file in the pack. A hook filter narrows that hook's work. Use `when(pack)` for additional synchronous checks such as a manifest namespace. File IDs use pack-relative paths with forward slashes. Rust matches globs and simple regular expressions. JavaScript handles patterns with flags, lookarounds and other engine-specific semantics. Exclusions win.
 
 `buildPack` receives the matched sources once per eligible pack. An ID filter with no matches skips the hook. Omit the ID filter for an artifact-only consumer. Call `this.consume(paths)` to omit source files from the copied output.
 

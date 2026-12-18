@@ -1,5 +1,9 @@
 mod cache;
+pub use cache::fingerprint_input;
+mod declarations;
+pub use declarations::index_declarations;
 mod graph;
+mod hooks;
 mod json;
 mod manifests;
 mod packs;

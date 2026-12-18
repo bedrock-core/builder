@@ -1,6 +1,6 @@
 {
   "format_version": 3,
-  "namespace": "optional_addon",
+  "namespace": "parity_addon",
   "header": {
     "uuid": "af84517e-ec14-4bdb-ae3d-1448516d8494",
     "version": "1.0.0"

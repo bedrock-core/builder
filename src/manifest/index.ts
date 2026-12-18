@@ -126,7 +126,7 @@ interface Manifest {
     lock_template_options?: boolean;
   };
   modules: ManifestModule[];
-  dependencies?: ({ uuid: string; version: string } | { module_name: string; version: string; optional?: boolean })[];
+  dependencies?: ({ uuid: string; version: string } | { module_name: string; version: string })[];
   metadata?: {
     authors?: string[];
     license?: string;
@@ -145,9 +145,9 @@ type AuthoredModule = Pick<ManifestModule, 'uuid' | 'description'> & { version?:
 );
 
 type AuthoredDependency = { version?: string } & (
-  | { uuid: string; namespace?: string; module_name?: never; optional?: never }
-  | { namespace: string; uuid?: never; module_name?: never; optional?: never }
-  | { module_name: string; namespace?: string; optional?: boolean; uuid?: never }
+  | { uuid: string; namespace?: string; module_name?: never }
+  | { namespace: string; uuid?: never; module_name?: never }
+  | { module_name: string; namespace?: string; uuid?: never }
 );
 
 type AuthoredModules = readonly [AuthoredModule, ...AuthoredModule[]];
@@ -157,7 +157,6 @@ export type ManifestSource = Omit<Manifest, 'format_version' | 'header' | 'modul
   $schema?: string;
   namespace?: string;
   dependencies?: readonly AuthoredDependency[];
-  optionalDependencies?: readonly AuthoredDependency[];
 } & (
   | { extends?: never; format_version: 3; header: Manifest['header']; modules: AuthoredModules }
   | { extends: `${'.' | '..'}${'/' | '\\'}${string}`; format_version?: 3; header?: Manifest['header']; modules?: AuthoredModules }
@@ -274,6 +273,10 @@ export function validateManifest(id: string, value: unknown, authored = false): 
 
   const manifest = value;
 
+  if (Object.hasOwn(manifest, 'optionalDependencies')) {
+    fail('optionalDependencies. Omit optional packs from the manifest and import their clients in scripts');
+  }
+
   if (Object.hasOwn(manifest, 'thumbnail')) {
     fail('thumbnail; use pack_icon.png for pack artwork');
   }
@@ -353,7 +356,7 @@ export function validateManifest(id: string, value: unknown, authored = false): 
         || (typeof dependency.uuid === 'string') === (typeof dependency.module_name === 'string')
         || (dependency.uuid !== undefined && (typeof dependency.uuid !== 'string' || !uuidPattern.test(dependency.uuid)))
         || (dependency.module_name !== undefined && (typeof dependency.module_name !== 'string' || !dependency.module_name.trim()))
-        || (dependency.optional !== undefined && (typeof dependency.module_name !== 'string' || typeof dependency.optional !== 'boolean'))
+        || dependency.optional !== undefined
         || dependency.pack !== undefined) {
         fail(`dependencies[${index}]`);
       }
@@ -447,17 +450,17 @@ export function resolveProjectManifests(inputs: Readonly<Record<string, JsonObje
   }
 
   for (const [id, manifest] of Object.entries(manifests)) {
-    for (const field of ['dependencies', 'optionalDependencies'] as const) {
-      if (!Array.isArray(manifest[field])) {
-        continue;
-      }
-
-      manifest[field] = manifest[field].map((value) => {
+    if (Array.isArray(manifest.dependencies)) {
+      manifest.dependencies = manifest.dependencies.map((value, index) => {
         if (!isRecord(value)) {
           return value;
         }
 
         const dependency = value as JsonObject;
+
+        if (dependency.optional !== undefined) {
+          throw new Error(`Pack ${id} has invalid dependencies[${index}].optional. Omit optional packs from the manifest and import their clients in scripts`);
+        }
 
         if (dependency.pack !== undefined) {
           throw new Error(`Pack ${id} has invalid dependency.pack; identify local packs by namespace`);
@@ -470,7 +473,7 @@ export function resolveProjectManifests(inputs: Readonly<Record<string, JsonObje
         if (dependency.module_name !== undefined) {
           if (typeof dependency.module_name !== 'string' || !dependency.module_name.trim()
             || dependency.uuid !== undefined) {
-            throw new Error(`Pack ${id} has invalid ${field} module_name dependency`);
+            throw new Error(`Pack ${id} has invalid dependencies module_name dependency`);
           }
 
           const selected = resolveModuleDependency(dependency, options);
@@ -511,7 +514,7 @@ export function resolveProjectManifests(inputs: Readonly<Record<string, JsonObje
           }
 
           if (dependency.module_name !== undefined) {
-            throw new Error(`Pack ${id} has invalid ${field}; native modules cannot identify addon namespaces`);
+            throw new Error(`Pack ${id} has invalid dependencies; native modules cannot identify addon namespaces`);
           }
 
           dependency.uuid = target.uuid;

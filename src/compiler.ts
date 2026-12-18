@@ -16,7 +16,7 @@ import { native } from './native.ts';
 
 type Evaluation = Awaited<ReturnType<FileContext['evaluate']>>;
 
-const extensions = ['.tsx', '.ts', '.jsx', '.js', '.mts', '.mjs', '.json', '.jsonc', '.json5'];
+export const extensions = ['.tsx', '.ts', '.jsx', '.js', '.mts', '.mjs', '.json', '.jsonc', '.json5'];
 
 const commonNativeModules = ['@minecraft/server', '@minecraft/server-ui', '@minecraft/server-admin',
   '@minecraft/server-net', '@minecraft/server-gametest', '@minecraft/server-editor',

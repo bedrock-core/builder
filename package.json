@@ -23,7 +23,7 @@
     "test:tooling": "node --test scripts/test/*.test.*",
     "check": "yarn lint && yarn typecheck && yarn build:native && yarn test:native && yarn test && yarn test:tooling",
     "scaffold": "node packages/cli/src/index.ts",
-    "sync:cli": "node scripts/sync-cli-template.mjs",
+    "sync:cli": "node scripts/sync-cli-template.ts",
     "smoke:cli": "node scripts/smoke-cli.mjs",
     "registry": "node scripts/local-registry.mjs",
     "local:publish": "node scripts/local-packages.mjs publish",
@@ -32,14 +32,14 @@
     "publish-release": "node scripts/publish-release.ts",
     "changeset": "changeset",
     "changeset:status": "changeset status --verbose",
-    "version:packages": "changeset version && node scripts/sync-cli-template.mjs --builder-only && yarn install --mode=update-lockfile",
+    "version:packages": "changeset version && node scripts/sync-cli-template.ts --builder-only && yarn install --mode=update-lockfile",
     "tag-release": "node scripts/tag-release.ts",
     "publish:ci": "yarn publish-release --scope \"$RELEASE_SCOPE\" && yarn tag-release --scope \"$RELEASE_SCOPE\"",
     "prepare:types": "node packages/bedrock-types/src/build.ts",
     "prepare:assets": "node packages/asset-maps/src/build.ts"
   },
   "engines": {
-    "node": ">=26.13.0"
+    "node": ">=26.15.1"
   },
   "dependencies": {
     "rolldown": "1.4.0"

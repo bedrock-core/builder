@@ -1,12 +1,13 @@
 import { join } from 'node:path';
 import { defineConfig } from '@bedrock-core/builder';
 import { generator } from '@bedrock-core/builder-generator';
+import { config } from '@bedrock-core/config/builder';
 import { guides } from '@bedrock-core/guides/builder';
 import { i18n } from '@bedrock-core/i18n/builder';
-import { server } from '@bedrock-core/server-plugin';
+import { server } from '@bedrock-core/server/plugin';
 import { ui } from '@bedrock-core/ui-compiler';
 
-const plugins = [generator(), server(), i18n(), guides(), ui()];
+const plugins = [generator(), server(), i18n(), config(), guides(), ui()];
 const development = process.env.APPDATA && join(process.env.APPDATA, 'Minecraft Bedrock/Users/Shared/games/com.mojang');
 
 defineConfig({

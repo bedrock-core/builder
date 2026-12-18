@@ -7,14 +7,22 @@ edition = "2024"
 crate-type = ["cdylib"]
 
 [dependencies]
+dragonbox_ecma = "0.1"
 dunce = "1.0"
 globset = "0.4"
 json5 = "1.3.7"
 napi = { version = "3.16.3", default-features = false, features = ["napi6"] }
 napi-derive = "3.7.2"
+oxc_allocator = "0.122"
+oxc_ast = "0.122"
+oxc_parser = "0.122"
+oxc_semantic = "0.122"
+oxc_span = "0.122"
+oxc_resolver = "11"
 regex-automata = { version = "0.4", default-features = false, features = ["meta", "syntax", "std"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = { version = "1.0", features = ["preserve_order", "raw_value"] }
+sha2 = "0.10"
 tempfile = "3"
 uuid = "1"
 walkdir = "2"

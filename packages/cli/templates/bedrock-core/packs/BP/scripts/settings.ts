@@ -1,17 +1,14 @@
-import { registerConfig } from '@bedrock-core/config';
-import manifest from '../manifest.json';
-
-const configDef = {
+export const configDef = {
   server: {
     general: {
       $label: 'General',
       $description: 'Basic behavior for everyone on the world.',
-      greetingEnabled: { type: 'boolean', default: true, label: 'Greeting Enabled' },
+      greetingEnabled: { type: 'toggle', default: true, label: 'Greeting Enabled' },
       greetingColor: { type: 'select', default: 'yellow', options: ['yellow', 'green', 'aqua'], label: 'Greeting Color' },
     },
   },
   player: {
-    showTips: { type: 'boolean', default: true, label: 'Show Tips' },
+    showTips: { type: 'toggle', default: true, label: 'Show Tips' },
     notify: {
       type: 'multiselect',
       options: ['join', 'death', 'advancement'],
@@ -20,5 +17,3 @@ const configDef = {
     },
   },
 } as const;
-
-export default { manifest, config: registerConfig(configDef) };

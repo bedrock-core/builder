@@ -66,6 +66,9 @@ pub fn validate_plugins(profile: String, plugins: Vec<PluginSelection>) -> Resul
 #[serde(rename_all = "camelCase")]
 pub struct Job {
     id: String,
+    #[serde(default)]
+    kind: String,
+    pack: Option<String>,
     rule_index: Option<usize>,
     order: Option<String>,
     #[serde(default)]
@@ -96,12 +99,47 @@ struct Plan {
     batches: Vec<Vec<String>>,
 }
 
-#[napi]
-pub fn plan_jobs(jobs: String, concurrency: u32) -> Result<String> {
-    let jobs: Vec<Job> =
-        serde_json::from_str(&jobs).map_err(|error| Error::from_reason(error.to_string()))?;
-    let plan = schedule(&jobs, concurrency as usize).map_err(Error::from_reason)?;
-    serde_json::to_string(&plan).map_err(|error| Error::from_reason(error.to_string()))
+// A pack's file hooks are serial. Script jobs see the complete preparation
+// phase, including cross-pack emissions, before any output is published.
+fn link_phases(jobs: &mut [Job]) -> Result<()> {
+    let mut prior = BTreeMap::new();
+    let mut preparation = Vec::new();
+    let mut all = Vec::new();
+    for job in jobs {
+        match job.kind.as_str() {
+            "manifest" => {}
+            "files" => {
+                let pack = job
+                    .pack
+                    .as_ref()
+                    .ok_or_else(|| Error::from_reason("File job needs pack"))?;
+                job.after.push(
+                    prior
+                        .insert(pack.clone(), job.id.clone())
+                        .unwrap_or_else(|| "manifest".into()),
+                );
+                preparation.push(job.id.clone());
+            }
+            "finalize" | "script" => {
+                if preparation.is_empty() {
+                    preparation.push("manifest".into());
+                }
+                job.after.clone_from(&preparation);
+                if job.kind == "finalize" {
+                    preparation = vec![job.id.clone()];
+                }
+            }
+            "publish" => job.after = std::mem::take(&mut all),
+            _ => {
+                return Err(Error::from_reason(format!(
+                    "Unexpected job kind: {}",
+                    job.kind
+                )));
+            }
+        }
+        all.push(job.id.clone());
+    }
+    Ok(())
 }
 
 fn schedule(jobs: &[Job], width: usize) -> std::result::Result<Plan, String> {
@@ -344,6 +382,8 @@ struct Owner {
 
 #[napi]
 pub struct ArtifactLedger {
+    jobs: BTreeMap<String, Job>,
+    artifacts: BTreeMap<String, Option<usize>>,
     claims: BTreeMap<(String, String), Owner>,
 }
 
@@ -352,15 +392,72 @@ impl ArtifactLedger {
     #[napi(constructor)]
     pub fn new() -> Self {
         Self {
+            jobs: BTreeMap::new(),
+            artifacts: BTreeMap::new(),
             claims: BTreeMap::new(),
         }
     }
 
     #[napi]
-    pub fn reserve(&mut self, job: String, claims: Vec<ArtifactClaim>) -> Result<()> {
+    pub fn plan(&mut self, jobs: String, concurrency: u32) -> Result<String> {
+        let decode = |e: serde_json::Error| Error::from_reason(e.to_string());
+        let mut jobs: Vec<Job> = serde_json::from_str(&jobs).map_err(decode)?;
+        link_phases(&mut jobs)?;
+        let plan = schedule(&jobs, concurrency as usize).map_err(Error::from_reason)?;
+        self.jobs = jobs.into_iter().map(|job| (job.id.clone(), job)).collect();
+        serde_json::to_string(&plan).map_err(decode)
+    }
+
+    #[napi]
+    pub fn imports(&self, id: String) -> Result<Vec<String>> {
+        let job = self.job(&id)?;
+        let mut ids = BTreeSet::new();
+        for name in job.imports.iter().chain(&job.requires) {
+            if let Some((key, rank)) = self.artifacts.get_key_value(name) {
+                ids.insert((rank, key));
+            }
+        }
+        for prefix in &job.import_prefixes {
+            for (key, rank) in self.artifacts.range(prefix.clone()..) {
+                if !key.starts_with(prefix) {
+                    break;
+                }
+                ids.insert((rank, key));
+            }
+        }
+        // JavaScript compares strings by UTF-16 code unit, including non-BMP IDs.
+        let mut ids: Vec<_> = ids.into_iter().collect();
+        ids.sort_by(|(a, x), (b, y)| {
+            a.cmp(b)
+                .then_with(|| x.encode_utf16().cmp(y.encode_utf16()))
+        });
+        Ok(ids.into_iter().map(|(_, key)| key.clone()).collect())
+    }
+
+    #[napi]
+    pub fn reserve(
+        &mut self,
+        job: String,
+        claims: Vec<ArtifactClaim>,
+        expose_imports: bool,
+    ) -> Result<()> {
         let mut next = BTreeMap::<(String, String), Owner>::new();
         for claim in claims {
             let kind = claim.kind.as_str();
+            if kind == "artifact"
+                && let Some(spec) = self.jobs.get(&job)
+                && spec.rule_index.is_some()
+                && !spec.produces.contains(&claim.key)
+                && !spec
+                    .produces_prefixes
+                    .iter()
+                    .any(|prefix| claim.key.starts_with(prefix))
+            {
+                return Err(Error::from_reason(format!(
+                    "{job} emitted undeclared artifact {}",
+                    claim.key
+                )));
+            }
             let key = match kind {
                 "file" => identity(relative(&claim.key).map_err(Error::from_reason)?),
                 "artifact" | "module" if !claim.key.is_empty() => claim.key.clone(),
@@ -386,25 +483,64 @@ impl ArtifactLedger {
             }
             next.insert(key, owner);
         }
+        for (kind, key) in next.keys() {
+            if kind == "artifact" && expose_imports {
+                self.artifacts.insert(
+                    key.clone(),
+                    self.jobs.get(&job).and_then(|spec| spec.rule_index),
+                );
+            }
+        }
         self.claims.extend(next);
         Ok(())
     }
 
-    #[napi]
-    pub fn require(&self, job: String, artifacts: Vec<String>) -> Result<()> {
-        for id in artifacts {
-            if !self.claims.contains_key(&("artifact".into(), id.clone())) {
-                return Err(Error::from_reason(format!(
-                    "Job {job} requires artifact {id}, but its producers emitted no matching artifact"
-                )));
-            }
+    fn job(&self, id: &str) -> Result<&Job> {
+        self.jobs
+            .get(id)
+            .ok_or_else(|| Error::from_reason(format!("Unknown job: {id}")))
+    }
+
+    fn require(&self, job: &str, id: &str) -> Result<()> {
+        if !self.artifacts.contains_key(id) {
+            return Err(Error::from_reason(format!(
+                "Job {job} requires artifact {id}, but its producers emitted no matching artifact"
+            )));
         }
         Ok(())
     }
 
     #[napi]
-    pub fn verify(&self, job: String, artifacts: Vec<String>) -> Result<()> {
-        for id in artifacts {
+    pub fn check_read(&self, job: String, id: String, optional: bool) -> Result<()> {
+        let spec = self.job(&job)?;
+        if !spec.requires.contains(&id)
+            && !spec.imports.contains(&id)
+            && !spec
+                .import_prefixes
+                .iter()
+                .any(|prefix| id.starts_with(prefix))
+        {
+            return Err(Error::from_reason(format!(
+                "{job} reads undeclared artifact {id}"
+            )));
+        }
+        if !optional {
+            self.require(&job, &id)?;
+        }
+        Ok(())
+    }
+
+    #[napi]
+    pub fn check_inputs(&self, job: String) -> Result<()> {
+        for id in &self.job(&job)?.requires {
+            self.require(&job, id)?;
+        }
+        Ok(())
+    }
+
+    #[napi]
+    pub fn verify(&self, job: String) -> Result<()> {
+        for id in &self.job(&job)?.produces {
             if self
                 .claims
                 .get(&("artifact".into(), id.clone()))
@@ -565,9 +701,9 @@ mod tests {
                 destination: None,
             }]
         };
-        ledger.reserve("a".into(), file(false)).unwrap();
-        ledger.reserve("a".into(), file(true)).unwrap();
-        assert!(ledger.reserve("b".into(), file(true)).is_err());
+        ledger.reserve("a".into(), file(false), true).unwrap();
+        ledger.reserve("a".into(), file(true), true).unwrap();
+        assert!(ledger.reserve("b".into(), file(true), true).is_err());
         let artifact = |path: &str| {
             vec![ArtifactClaim {
                 kind: "artifact".into(),
@@ -577,21 +713,62 @@ mod tests {
             }]
         };
         ledger
-            .reserve("a".into(), artifact("pack/first.json"))
+            .reserve("a".into(), artifact("pack/first.json"), true)
             .unwrap();
         assert!(
             ledger
-                .reserve("a".into(), artifact("pack/second.json"))
+                .reserve("a".into(), artifact("pack/second.json"), true)
+                .is_err()
+        );
+        ledger.require("reader", "shared").unwrap();
+        assert!(ledger.require("reader", "unemitted").is_err());
+        assert!(ledger.plan("[]".into(), 1).is_ok());
+    }
+
+    #[test]
+    fn only_exposes_importable_artifacts_and_checks_reads_against_the_job() {
+        let mut ledger = ArtifactLedger::new();
+        let data = json!([
+            { "id": "manifest", "kind": "manifest" },
+            { "id": "record", "pack": "a", "kind": "files", "ruleIndex": 0, "producesPrefixes": ["schema:"] },
+            { "id": "read", "pack": "a", "kind": "files", "ruleIndex": 1, "importPrefixes": ["schema:"] }
+        ]);
+        ledger.plan(data.to_string(), 1).unwrap();
+        let claim = |key: &str| {
+            vec![ArtifactClaim {
+                kind: "artifact".into(),
+                key: key.into(),
+                replace: false,
+                destination: None,
+            }]
+        };
+        ledger
+            .reserve("module".into(), claim("schema:private"), false)
+            .unwrap();
+        assert!(
+            ledger
+                .reserve("record".into(), claim("unexpected"), true)
                 .is_err()
         );
         ledger
-            .require("reader".into(), vec!["shared".into()])
+            .reserve("record".into(), claim("schema:one"), true)
             .unwrap();
+        assert_eq!(ledger.imports("read".into()).unwrap(), ["schema:one"]);
         assert!(
             ledger
-                .require("reader".into(), vec!["unemitted".into()])
+                .check_read("read".into(), "unrelated".into(), true)
                 .is_err()
         );
-        assert!(plan_jobs("[]".into(), 1).is_ok());
+        assert!(
+            ledger
+                .check_read("read".into(), "schema:private".into(), false)
+                .is_err()
+        );
+        ledger
+            .check_read("read".into(), "schema:optional".into(), true)
+            .unwrap();
+        ledger
+            .check_read("read".into(), "schema:one".into(), false)
+            .unwrap();
     }
 }

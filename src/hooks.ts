@@ -1,7 +1,8 @@
-import type { BuildPackHook, BuildPackOptions, BuildPlugin, FileRef, HookPattern, PackArtifacts, PackFilter, PackInfo } from './index.ts';
+import type { BuildPackHook, BuildPackOptions, BuildPlugin, FileRef, HookPattern, PackArtifacts, PackFilter, PackInfo, PackSelection } from './index.ts';
 import type { RegisteredRule } from './jobs.ts';
 import type { HookOrder } from './index.ts';
-import { native } from './native.ts';
+import { native, type Pack } from './native.ts';
+import { packRelative } from './pack-manifests.ts';
 
 function patterns(value: HookPattern | undefined, name: string): (string | RegExp)[] {
   const entries = value === undefined ? [] : typeof value === 'string' || value instanceof RegExp ? [value] : value;
@@ -30,26 +31,82 @@ function filePatterns(id: PackFilter['id'], name: string) {
   };
 }
 
-function matches(paths: string[], entries: (string | RegExp)[]) {
-  const globs = entries.filter(entry => typeof entry === 'string');
-  const expressions = entries.filter(entry => entry instanceof RegExp);
-  const result = new Set(globs.length ? native.matchFiles(paths, globs) : []);
+// Only send the common, syntax-compatible subset to Rust. JS owns flags,
+// lookarounds, backreferences and character classes with JS-specific semantics.
+function nativePatterns(patterns: (string | RegExp)[], packs: readonly PackInfo[]) {
+  const globs: string[] = [];
+  const regex: string[] = [];
+  const fallback: RegExp[] = [];
 
-  if (expressions.length) {
-    for (const path of paths) {
-      if (expressions.some((expression) => {
+  for (const value of patterns) {
+    if (typeof value === 'string') {
+      globs.push(value);
+    } else if (!value.flags && /^(?:[\w^$-]|\\[./]|\[[a-zA-Z0-9_]+\]|\?)+$/.test(value.source)) {
+      regex.push(value.source.replaceAll('\\/', '/'));
+    } else {
+      fallback.push(value);
+    }
+  }
+
+  const extra = fallback.length
+    ? packs.flatMap(pack => pack.files.filter(file => fallback.some((expression) => {
         if (expression.global || expression.sticky) {
           expression.lastIndex = 0;
         }
 
-        return expression.test(path);
-      })) {
-        result.add(path);
-      }
-    }
+        return expression.test(file.path);
+      })).map(file => file.path))
+    : undefined;
+
+  return { globs, regex, extra };
+}
+
+export class HookRegistry {
+  readonly #registry: InstanceType<typeof native.HookRegistry>;
+
+  constructor(root: string, packs: readonly Pack[], manifest: (file: FileRef) => boolean) {
+    this.#registry = new native.HookRegistry(packs.map((pack) => {
+      const prefix = packRelative(root, pack.root);
+      const entries = new Set(pack.entries.map(entry => entry.source));
+
+      return {
+        id: pack.id, kind: pack.kind, paths: pack.files.map(file => file.path),
+        prefix: prefix ? prefix + '/' : '',
+        entries: pack.files.flatMap((file, i) => entries.has(file.path) ? [i] : []),
+        manifests: pack.files.flatMap((file, i) => manifest(file) ? [i] : []),
+      };
+    }));
   }
 
-  return result;
+  select(owners: readonly PackInfo[], hook: PackSelection, name: string,
+    { packOnly = false, projectRelative = false, readManifests = false } = {}) {
+    const { filter } = hook;
+
+    if (filter !== undefined && (!filter || typeof filter !== 'object' || Array.isArray(filter)
+      || Object.keys(filter).some(key => key !== 'kind' && key !== 'id')
+      || (filter.kind !== undefined && !['resource', 'behavior'].includes(filter.kind)))) {
+      throw new Error('Invalid pack filter for ' + name);
+    }
+
+    const { include, exclude } = filePatterns(filter?.id, name);
+    const byId = new Map(owners.map(pack => [pack.id, pack]));
+    const matches = this.#registry.select([...byId.keys()], {
+      kind: filter?.kind, packOnly, projectRelative, readManifests,
+      include: include && nativePatterns(include, owners),
+      exclude: exclude.length ? nativePatterns(exclude, owners) : undefined,
+    });
+    const selections = new Map<string, FileRef[]>();
+
+    for (const { pack: id, files } of matches) {
+      const pack = byId.get(id)!;
+
+      if (eligible(pack, hook, name)) {
+        selections.set(id, files.map(index => pack.files[index]));
+      }
+    }
+
+    return selections;
+  }
 }
 
 function validateArtifacts(name: string, value: PackArtifacts) {
@@ -63,7 +120,7 @@ function validateArtifacts(name: string, value: PackArtifacts) {
   return value;
 }
 
-export function packRules(plugin: BuildPlugin, owners: readonly PackInfo[]): RegisteredRule[] {
+export function packRules(plugin: BuildPlugin, owners: readonly PackInfo[], registry: HookRegistry): RegisteredRule[] {
   const { name, buildPack } = plugin;
   const hooks: readonly BuildPackHook[] = buildPack === undefined ? [] : Array.isArray(buildPack) ? buildPack : [buildPack];
 
@@ -77,7 +134,6 @@ export function packRules(plugin: BuildPlugin, owners: readonly PackInfo[]): Reg
 
     const { filter, artifacts } = hook;
 
-    const select = fileSelector(filter, name);
     const schedule = typeof artifacts === 'function'
       ? (pack: PackInfo) => validateArtifacts(name, artifacts(pack))
       : artifacts === undefined ? undefined : validateArtifacts(name, artifacts);
@@ -98,8 +154,7 @@ export function packRules(plugin: BuildPlugin, owners: readonly PackInfo[]): Reg
     }
 
     return {
-      name, packs: owners.filter(pack => eligible(pack, hook, name)).map(pack => pack.id),
-      rule: hook, project, schedule, select,
+      name, files: registry.select(owners, hook, name, hook), rule: hook, project, schedule,
     };
   });
 }
@@ -153,32 +208,6 @@ export function scriptHooks(plugin: BuildPlugin) {
   return handlers;
 }
 
-export function priority({ rule }: RegisteredRule) {
-  return rank(rule.order);
-}
-
-export function fileSelector(filter: PackFilter | undefined, name: string) {
-  if (filter !== undefined && (!filter || typeof filter !== 'object' || Array.isArray(filter)
-    || Object.keys(filter).some(key => key !== 'kind' && key !== 'id')
-    || (filter.kind !== undefined && !['resource', 'behavior'].includes(filter.kind)))) {
-    throw new Error('Invalid pack filter for ' + name);
-  }
-
-  const { include, exclude } = filePatterns(filter?.id, name);
-
-  return (files: readonly FileRef[]) => {
-    if (include === undefined && !exclude.length) {
-      return files;
-    }
-
-    const paths = files.map(file => file.path);
-    const selected = include === undefined ? undefined : matches(paths, include);
-    const excluded = matches(paths, exclude);
-
-    return files.filter(file => (!selected || selected.has(file.path)) && !excluded.has(file.path));
-  };
-}
-
 export function eligible(pack: PackInfo, scope: { filter?: { kind?: string }; when?: (pack: PackInfo) => boolean }, name: string) {
   if (scope.filter?.kind && scope.filter.kind !== pack.kind) {
     return false;
@@ -221,12 +250,20 @@ export function entries<T extends Handler | { handler: Handler; order?: HookOrde
   });
 }
 
-export function rank(order?: HookOrder) {
-  return order === 'pre' ? -1 : order === 'post' ? 1 : 0;
-}
+export function ordered<T>(items: T[], order: (item: T) => HookOrder | undefined = item => (item as { order?: HookOrder }).order) {
+  if (items.length > 1) {
+    const priorities = items.map(item => order(item) ?? null);
 
-export function ordered<T extends { order?: HookOrder }>(items: T[]) {
-  return items.sort((a, b) => rank(a.order) - rank(b.order));
+    if (priorities.some(Boolean)) {
+      const sorted = native.hookOrder(priorities).map(index => items[index]);
+
+      for (const [index, item] of sorted.entries()) {
+        items[index] = item;
+      }
+    }
+  }
+
+  return items;
 }
 
 /** Start in declaration order, settle every handler, then report errors in declaration order. */

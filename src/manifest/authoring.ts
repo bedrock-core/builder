@@ -23,52 +23,38 @@ export function validateAddonFields(id: string, manifest: JsonObject): void {
     throw new Error(`Pack ${id} namespace must use lowercase a-z, 0-9 and underscores; minecraft is reserved`);
   }
 
-  const dependencyIds = (field: 'dependencies' | 'optionalDependencies'): string[] => {
-    const values = manifest[field];
-
-    if (values === undefined) {
-      return [];
-    }
-
-    if (!Array.isArray(values)) {
-      throw new Error(`Pack ${id} ${field} must list native dependency objects`);
-    }
-
-    return values.flatMap((value, index) => {
-      if (!record(value) || !isManifestVersion(value.version)
-        || (typeof value.uuid === 'string') === (typeof value.module_name === 'string')
-        || (value.uuid !== undefined && (typeof value.uuid !== 'string' || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(value.uuid)))
-        || (value.module_name !== undefined && (typeof value.module_name !== 'string' || !value.module_name.trim()))
-        || (value.optional !== undefined && (typeof value.module_name !== 'string' || typeof value.optional !== 'boolean'))
-        || value.pack !== undefined || value.module !== undefined) {
-        throw new Error(`Pack ${id} ${field}[${index}] is invalid; must be a native UUID/version or module_name/version dependency object`);
-      }
-
-      if (value.namespace === undefined) {
-        return [];
-      }
-
-      if (!validNamespace(value.namespace) || typeof value.uuid !== 'string' || value.module_name !== undefined) {
-        throw new Error(`Pack ${id} ${field}[${index}] addon namespace needs a native pack UUID/version`);
-      }
-
-      return [value.namespace];
-    });
-  };
-
-  const required = dependencyIds('dependencies');
-  const optional = dependencyIds('optionalDependencies');
-
-  if (manifest.namespace === undefined && (required.length || manifest.optionalDependencies !== undefined)) {
-    throw new Error(`Pack ${id} addon metadata needs an explicit manifest namespace`);
+  if (manifest.dependencies === undefined) {
+    return;
   }
 
-  if (required.includes(String(manifest.namespace)) || optional.includes(String(manifest.namespace))) {
-    throw new Error(`Pack ${id} cannot depend on its own addon namespace`);
+  if (!Array.isArray(manifest.dependencies)) {
+    throw new Error(`Pack ${id} dependencies must list native dependency objects`);
   }
 
-  if (required.some(namespace => optional.includes(namespace))) {
-    throw new Error(`Pack ${id} has an addon dependency that is both required and optional`);
+  for (const [index, value] of manifest.dependencies.entries()) {
+    if (!record(value) || !isManifestVersion(value.version)
+      || (typeof value.uuid === 'string') === (typeof value.module_name === 'string')
+      || (value.uuid !== undefined && (typeof value.uuid !== 'string' || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(value.uuid)))
+      || (value.module_name !== undefined && (typeof value.module_name !== 'string' || !value.module_name.trim()))
+      || value.pack !== undefined || value.module !== undefined) {
+      throw new Error(`Pack ${id} dependencies[${index}] is invalid; must be a native UUID/version or module_name/version dependency object`);
+    }
+
+    if (value.namespace === undefined) {
+      continue;
+    }
+
+    if (!validNamespace(value.namespace) || typeof value.uuid !== 'string' || value.module_name !== undefined) {
+      throw new Error(`Pack ${id} dependencies[${index}] addon namespace needs a native pack UUID/version`);
+    }
+
+    if (manifest.namespace === undefined) {
+      throw new Error(`Pack ${id} addon metadata needs an explicit manifest namespace`);
+    }
+
+    if (value.namespace === manifest.namespace) {
+      throw new Error(`Pack ${id} cannot depend on its own addon namespace`);
+    }
   }
 }
 

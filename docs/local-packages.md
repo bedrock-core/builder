@@ -2,7 +2,7 @@
 
 Use the project-owned npm registry to build unpublished @bedrock-core packages and verify
 them through ordinary registry installs. Run the commands from the Builder
-checkout with Node.js 26.13.0 or newer and its pinned Yarn installed.
+checkout with Node.js 26.15.1 or newer and its pinned Yarn installed.
 
 ## Registry lifecycle
 

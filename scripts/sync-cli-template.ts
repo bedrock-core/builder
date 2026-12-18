@@ -3,10 +3,10 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 const repository = fileURLToPath(new URL('../', import.meta.url));
-const read = file => JSON.parse(readFileSync(file, 'utf8'));
-const save = (file, value) => writeFileSync(file, JSON.stringify(value, null, '\t') + '\n');
+const read = (file: string) => JSON.parse(readFileSync(file, 'utf8'));
+const save = (file: string, value: unknown) => writeFileSync(file, JSON.stringify(value, null, '\t') + '\n');
 
-function builderVersions(root) {
+function builderVersions(root: string) {
   return {
     '@bedrock-core/builder': read(resolve(root, 'package.json')).version,
     '@bedrock-core/builder-generator': read(resolve(root, 'packages/generator/package.json')).version,
@@ -70,7 +70,6 @@ export function syncCliTemplate(root = repository, uiRoot = resolve(root, '../ui
 
   pkg.dependencies['@bedrock-core/navigation'] = navigationVersion;
   Object.assign(pkg.devDependencies, builderVersions(root));
-  pkg.devDependencies['@bedrock-core/server-plugin'] = read(resolve(root, '../server/packages/server-plugin/package.json')).version;
   pkg.devDependencies['@bedrock-core/ui-compiler'] = read(resolve(uiRoot, 'packages/ui-compiler/package.json')).version;
   const runnerVersion = read(resolve(root, '../bds-runner/package.json')).version;
   const hasHostedSchema = /^[1-9]\d*\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:\+[0-9A-Za-z.-]+)?$/.test(runnerVersion);
@@ -88,7 +87,7 @@ export function syncCliTemplate(root = repository, uiRoot = resolve(root, '../ui
   const manifests = ['manifest.json', 'manifest.test.json'].map((name) => {
     const file = resolve(template, 'packs/BP', name);
     const manifest = read(file);
-    const dependency = manifest.dependencies?.find(entry => entry.uuid === render.header.uuid);
+    const dependency = manifest.dependencies?.find((entry: { uuid?: string }) => entry.uuid === render.header.uuid);
 
     if (!dependency) {
       throw new Error(name + ' must declare render pack ' + render.header.uuid);

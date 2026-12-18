@@ -1,4 +1,4 @@
-import type { LootModifier } from '@bedrock-core/server-plugin/loot';
+import type { LootModifier } from '@bedrock-core/server/plugin';
 import manifest from '../../manifest.json';
 
 // The bonus applies only to tagged training dummies owned by this add-on.

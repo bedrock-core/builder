@@ -1,16 +1,19 @@
+import { registerConfig } from '@bedrock-core/config';
 import { render } from '@bedrock-core/ui';
 import { core } from '@bedrock-core/server';
 import { registerGuides } from '@bedrock-core/guides';
 import { ButtonPushAfterEvent, Entity, Player, world } from '@minecraft/server';
 import { MinecraftEntityTypes } from '@minecraft/vanilla-data';
-import settings from './settings.ui';
+import manifest from '../manifest.json';
+import { configDef } from './settings';
 import { i18n } from '../../RP/texts';
 import homeScreen from '../../RP/ui/home.screen';
 
 const isPlayer = (entity: Entity): entity is Player => entity.typeId === MinecraftEntityTypes.Player;
 
 const { config } = core.register({
-  ...settings,
+  manifest,
+  config: registerConfig(configDef),
   guides: registerGuides(),
 });
 

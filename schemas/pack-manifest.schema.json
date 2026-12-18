@@ -25,11 +25,7 @@
     "header": { "$ref": "#/definitions/header" },
     "modules": { "type": "array", "minItems": 1, "items": { "$ref": "#/definitions/packModule" } },
     "dependencies": { "type": "array", "items": { "$ref": "#/definitions/dependency" } },
-    "optionalDependencies": {
-      "type": "array",
-      "items": { "$ref": "#/definitions/dependency" },
-      "description": "Dependencies available to the add-on without adding a Minecraft pack load requirement."
-    },
+    "optionalDependencies": false,
     "metadata": {
       "type": "object",
       "properties": {
@@ -112,13 +108,13 @@
         "namespace": { "$ref": "#/definitions/namespace" },
         "module_name": { "type": "string", "pattern": "\\S" },
         "version": { "$ref": "#/definitions/version" },
-        "optional": { "type": "boolean" },
+        "optional": false,
         "pack": false,
         "module": false
       },
       "oneOf": [
-        { "required": ["uuid"], "not": { "anyOf": [{ "required": ["module_name"] }, { "required": ["optional"] }] } },
-        { "required": ["namespace"], "not": { "anyOf": [{ "required": ["uuid"] }, { "required": ["module_name"] }, { "required": ["optional"] }] } },
+        { "required": ["uuid"], "not": { "required": ["module_name"] } },
+        { "required": ["namespace"], "not": { "anyOf": [{ "required": ["uuid"] }, { "required": ["module_name"] }] } },
         { "required": ["module_name"], "not": { "required": ["uuid"] } }
       ]
     }

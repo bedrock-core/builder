@@ -5,16 +5,14 @@ import type { Pack, ScriptEntry } from './native.ts';
 
 export interface RegisteredRule {
   name: string;
-  packs: readonly string[];
+  files: ReadonlyMap<string, FileRef[]>;
   rule: BuildPackOptions;
   project?: { include: readonly string[]; exclude: readonly string[] };
   schedule?: PackArtifacts | ((pack: Pack) => PackArtifacts);
-  select(files: readonly FileRef[]): readonly FileRef[];
 }
 
 interface JobSpec {
   id: string;
-  after?: string[];
   requires?: readonly string[];
   importPrefixes?: readonly string[];
   imports?: readonly string[];
@@ -43,7 +41,6 @@ export function prepareJobs(
   config: ResolvedConfig,
   packs: readonly Pack[],
   rules: readonly RegisteredRule[],
-  match: (pack: Pack, rule: RegisteredRule) => FileRef[],
   hasCompilerHooks: (pack: Pack, target: 'runtime' | 'build-time') => boolean,
   finalize = false,
 ) {
@@ -51,17 +48,10 @@ export function prepareJobs(
   const fileJobs: FileJob[] = [];
 
   for (const pack of packs) {
-    const entries = new Set(pack.entries.map(entry => entry.source));
-    let barrier = 'manifest';
-
     rules.forEach((registration, index) => {
-      if (!registration.packs.includes(pack.id)) {
-        return;
-      }
+      const files = registration.files.get(pack.id);
 
-      const files = match(pack, registration).filter(file => !entries.has(file.path));
-
-      if (!files.length && registration.rule.filter?.id !== undefined) {
+      if (!files || (!files.length && registration.rule.filter?.id !== undefined)) {
         return;
       }
 
@@ -71,22 +61,18 @@ export function prepareJobs(
 
       const job: FileJob = {
         id, kind: 'files', ruleIndex: index, pack, rule: registration, files,
-        after: [barrier], requires: options?.requires, imports: options?.imports, importPrefixes: options?.importPrefixes,
+        requires: options?.requires, imports: options?.imports, importPrefixes: options?.importPrefixes,
         produces: options?.produces, producesPrefixes: options?.producesPrefixes,
         exclusive: hasCompilerHooks(pack, 'build-time'),
       };
 
-      barrier = job.id;
       jobs.push(job);
       fileJobs.push(job);
     });
   }
 
-  let preparation = fileJobs.length ? fileJobs.map(job => job.id) : ['manifest'];
-
   if (finalize) {
-    jobs.push({ id: 'finalize', kind: 'finalize', after: preparation, exclusive: true });
-    preparation = ['finalize'];
+    jobs.push({ id: 'finalize', kind: 'finalize', exclusive: true });
   }
 
   for (const pack of packs) {
@@ -95,25 +81,26 @@ export function prepareJobs(
     for (const entry of pack.entries) {
       jobs.push({
         id: 'script:' + pack.id + ':' + entry.source, kind: 'script', pack, entry,
-        after: preparation, imports, exclusive: hasCompilerHooks(pack, 'runtime'),
+        imports, exclusive: hasCompilerHooks(pack, 'runtime'),
       });
     }
   }
 
-  jobs.push({ id: 'publish', kind: 'publish', after: jobs.map(job => job.id), exclusive: true });
+  jobs.push({ id: 'publish', kind: 'publish', exclusive: true });
 
   const descriptions = jobs.map(job => ({
-    id: job.id, after: job.after, requires: job.requires, imports: job.imports,
+    id: job.id, kind: job.kind, pack: job.kind === 'files' ? job.pack.id : undefined, requires: job.requires, imports: job.imports,
     ruleIndex: job.kind === 'files' ? job.ruleIndex : undefined, importPrefixes: job.importPrefixes,
     order: job.kind === 'files' ? job.rule.rule.order : undefined,
     produces: job.produces, producesPrefixes: job.producesPrefixes, exclusive: job.exclusive,
   }));
-  const schedule = JSON.parse(native.planJobs(JSON.stringify(descriptions), config.concurrency)) as GraphPlan;
+  const ledger = new native.ArtifactLedger();
+  const schedule = JSON.parse(ledger.plan(JSON.stringify(descriptions), config.concurrency)) as GraphPlan;
   const byId = new Map(jobs.map(job => [job.id, job]));
   const batches = schedule.batches.map(batch => batch.map(id => byId.get(id)!));
 
   return {
-    fileJobs, batches,
+    fileJobs, batches, ledger,
     report: {
       concurrency: config.concurrency,
       jobs: jobs.map(job => ({

@@ -99,13 +99,6 @@ pub fn resolve(
         }
     }
     for pack in &mut packs {
-        if let Some(optional) = pack.manifest["optionalDependencies"].as_array() {
-            pack.externals.extend(
-                optional
-                    .iter()
-                    .filter_map(|dep| dep["module_name"].as_str().map(str::to_owned)),
-            );
-        }
         if let Some(dependencies) = pack.manifest.get("dependencies") {
             for dep in dependencies
                 .as_array()

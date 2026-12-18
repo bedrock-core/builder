@@ -49,9 +49,12 @@ export interface ArtifactClaim {
 }
 
 export interface ArtifactLedger {
-  reserve(job: string, claims: ArtifactClaim[]): void;
-  require(job: string, artifacts: readonly string[]): void;
-  verify(job: string, artifacts: readonly string[]): void;
+  plan(jobs: string, concurrency: number): string;
+  imports(job: string): string[];
+  reserve(job: string, claims: ArtifactClaim[], exposeImports: boolean): void;
+  checkInputs(job: string): void;
+  checkRead(job: string, id: string, optional: boolean): void;
+  verify(job: string): void;
 }
 
 interface StagedPublication {
@@ -86,14 +89,43 @@ interface ManifestChain {
   finish(): string;
 }
 
+interface NativePatterns {
+  globs: string[];
+  regex: string[];
+  extra?: string[];
+}
+
+export interface DeclarationIndex {
+  inputs(): { files: string[]; snapshots: Record<string, string>; missing: string[]; configs: string[] };
+  find(from: string, imported: string): { id: number; file: string; line: number; column: number; argumentCount: number }[];
+  evaluate(id: number, argument: number): string;
+}
+
 export interface Native {
+  fingerprintInput(path: string, content: boolean): Promise<string>;
+  indexDeclarations(options: {
+    root: string;
+    packRoot: string;
+    entries: string[];
+    tsconfig?: string;
+    extensions: string[];
+    transformed: Record<string, string>;
+  }): Promise<DeclarationIndex>;
+  HookRegistry: new (packs: {
+    id: string; kind: string; paths: string[]; prefix: string; entries: number[]; manifests: number[];
+  }[]) => {
+    select(owners: string[], filter: {
+      kind?: string; include?: NativePatterns; exclude?: NativePatterns;
+      projectRelative: boolean; readManifests: boolean; packOnly: boolean;
+    }): { pack: string; files: number[] }[];
+  };
+  hookOrder(orders: (string | null)[]): number[];
   ManifestChain: new (file: string, root?: string, physicalRoot?: string) => ManifestChain;
   parseManifestDocument(path: string, source: Buffer): ManifestDocument;
   FileMatcher: new (include: readonly string[], exclude?: readonly string[]) => FileMatcher;
   normalizeJson(bytes: Buffer, path: string): string;
   watchStamp(root: string, outputs: readonly string[]): string;
   BuildCache: new (root: string) => BuildCacheStorage;
-  planJobs(jobs: string, concurrency: number): string;
   validatePlugins(profile: string, plugins: readonly {
     name: string;
     packs: readonly string[];

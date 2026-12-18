@@ -113,7 +113,7 @@ for (const preset of ['script', 'resource']) {
       assert.match(pkg.scripts['test:mc:debug'], /--debug --keep-alive/);
       assert.match(pkg.scripts['test:mc:profile'], /--profile --profile-dir/);
       await assert.rejects(access(path.join(root, 'packs/RP')));
-      await assert.rejects(access(path.join(root, 'packs/BP/scripts/settings.ui.ts')));
+      await assert.rejects(access(path.join(root, 'packs/BP/scripts/settings.ts')));
     } else {
       assert.equal((await JSON.parse(await readFile(path.join(result.packOutputs.resourcePack, 'manifest.json'), 'utf8'))).metadata.product_type, undefined);
       const packTexts = path.join(result.packOutputs.resourcePack, 'texts');
@@ -159,7 +159,11 @@ test('full starter connects the pack plugins, screens and test manifest', async 
   assert.equal(pkg.scripts.watch, 'bc-builder watch --profile default');
   assert.equal(pkg.scripts['watch:test'], 'bc-builder watch --profile test');
 
-  for (const name of ['builder', 'builder-generator', 'ui-compiler', 'server-plugin']) {
+  assert.ok(pkg.dependencies['@bedrock-core/server']);
+  assert.equal(pkg.devDependencies['@bedrock-core/server-plugin'], undefined);
+  assert.match(config, /^import \{ server \} from '@bedrock-core\/server\/plugin';$/m);
+
+  for (const name of ['builder', 'builder-generator', 'ui-compiler']) {
     assert.ok(pkg.devDependencies['@bedrock-core/' + name]);
     assert.ok(config.includes('@bedrock-core/' + name + '\''));
   }
@@ -171,8 +175,10 @@ test('full starter connects the pack plugins, screens and test manifest', async 
   assert.match(config, /tsconfig\.test\.json/);
   const main = await source('packs/BP/scripts/main.ts');
 
-  assert.match(main, /from '\.\/settings\.ui'/);
-  assert.match(await source('packs/BP/scripts/settings.ui.ts'), /registerConfig\(configDef\)/);
+  assert.match(main, /from '\.\/settings'/);
+  assert.match(config, /i18n\(\), config\(\), guides\(\), ui\(\)/);
+  assert.match(await source('packs/BP/scripts/settings.ts'), /export const configDef/);
+  assert.match(main, /registerConfig\(configDef\)/);
   await assert.rejects(source('packs/RP/ui/settings.ui.ts'), { code: 'ENOENT' });
   assert.match(main, /RP\/ui\/home\.screen/);
   assert.match(main, /RP\/texts/);

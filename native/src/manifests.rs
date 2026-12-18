@@ -290,13 +290,7 @@ pub fn project(input: &str, strip: bool, rewrite: bool) -> Result<String> {
         }
     }
     if strip {
-        for key in [
-            "$schema",
-            "namespace",
-            "optionalDependencies",
-            "thumbnail",
-            "icon",
-        ] {
+        for key in ["$schema", "namespace", "thumbnail", "icon"] {
             manifest.shift_remove(key);
         }
         if let Some(dependencies) = manifest
@@ -379,7 +373,6 @@ mod tests {
             "namespace": "owner",
             "modules": [{ "type": "script", "entry": "scripts/main.ts" }, {"type": "data"}],
             "dependencies": [{"uuid": "dependency", "version": "1.0.0", "namespace": "peer"}],
-            "optionalDependencies": [{ "uuid": "optional" }],
         });
         let result: Value =
             serde_json::from_str(&project(&authored.to_string(), true, true).unwrap()).unwrap();

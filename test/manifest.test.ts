@@ -13,6 +13,8 @@ test('rejects legacy manifests and malformed v3 versions', async (t) => {
   const authored = JSON.parse(await readFile(manifestPath, 'utf8'));
 
   for (const [invalid, message] of [
+    [{ ...authored, optionalDependencies: [] }, /optionalDependencies.*Omit optional packs/],
+    [{ ...authored, dependencies: [{ module_name: 'parity-addon', optional: true }] }, /dependencies\[0\]\.optional.*Omit optional packs/],
     [{ ...authored, format_version: 2 }, /supported format is 3/],
     [{ ...authored, thumbnail: 'banner.png' }, /invalid manifest.thumbnail; use pack_icon.png/],
     [{ ...authored, header: { ...authored.header, version: [1, 0, 0] } }, /invalid manifest.header.version/],
@@ -38,7 +40,7 @@ test('resolves authored profile manifests, dependencies, and artwork before comp
   await rename(join(dependency, 'manifest.json'), join(dependency, 'manifest.base.json'));
   await writeFile(join(dependency, 'manifest.json'), '{"extends":"./manifest.base.json"}');
   base.dependencies[1] = { module_name: '@minecraft/server' };
-  base.optionalDependencies = [{ module_name: 'parity-addon' }];
+  base.dependencies.push({ module_name: 'parity-addon' });
   await writeFile(manifestPath, JSON.stringify(base));
 
   const inspection = run(root, 'plan', '--profile', 'test');
@@ -66,7 +68,6 @@ test('resolves authored profile manifests, dependencies, and artwork before comp
   assert.equal(manifest.modules[0].entry, 'scripts/test.js');
   assert.equal(manifest.namespace, undefined);
   assert.equal(manifest.$schema, undefined);
-  assert.equal(manifest.optionalDependencies, undefined);
   assert.deepEqual(
     await readFile(join(root, 'dist/resources/textures/test_feature/pack_icon.png')),
     await readFile(join(gameplay, 'pack_icon.png')),
@@ -75,10 +76,14 @@ test('resolves authored profile manifests, dependencies, and artwork before comp
   assert.equal(manifest.metadata.license, 'MIT');
   const client = JSON.parse(await readFile(join(root, 'dist/resources/manifest.json'), 'utf8'));
 
-  assert.deepEqual(manifest.dependencies, [{ uuid: client.header.uuid, version: client.header.version }, { module_name: '@minecraft/server', version: '1.0.0-beta' }]);
+  assert.deepEqual(manifest.dependencies, [
+    { uuid: client.header.uuid, version: client.header.version },
+    { module_name: '@minecraft/server', version: '1.0.0-beta' },
+    { uuid: 'af84517e-ec14-4bdb-ae3d-1448516d8494', version: '1.0.0' },
+  ]);
   const bundled = await readFile(join(output, 'scripts/test.js'), 'utf8');
 
-  assert.match(bundled, /optional_addon/);
+  assert.match(bundled, /parity_addon/);
   assert.doesNotMatch(bundled, /from ["'].*manifest\.json/);
   await assert.rejects(stat(join(output, 'manifest.test.json')), { code: 'ENOENT' });
 

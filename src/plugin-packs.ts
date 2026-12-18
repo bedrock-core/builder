@@ -1,6 +1,6 @@
 import type { ResolvedConfig } from './config.ts';
 import type { PackInfo } from './index.ts';
-import { eligible, fileSelector } from './hooks.ts';
+import type { HookRegistry } from './hooks.ts';
 import { native } from './native.ts';
 
 export function withLinkedPacks(owners: readonly PackInfo[], packs: readonly PackInfo[]) {
@@ -10,11 +10,10 @@ export function withLinkedPacks(owners: readonly PackInfo[], packs: readonly Pac
   return packs.filter(pack => ids.has(pack.id) || pack.dependencies.some(id => ownerIds.has(id)));
 }
 
-export function selectPlugins(config: ResolvedConfig, packs: readonly PackInfo[]) {
+export function selectPlugins(config: ResolvedConfig, packs: readonly PackInfo[], registry: HookRegistry) {
   const applications = config.plugins.map((plugin, index) => {
-    const select = fileSelector(plugin.filter, plugin.name);
-    const owners = packs.filter(pack => (plugin.filter?.id === undefined || select(pack.files).length > 0)
-      && eligible(pack, plugin, plugin.name));
+    const selected = registry.select(packs, plugin, plugin.name, { packOnly: true });
+    const owners = packs.filter(pack => selected.has(pack.id));
 
     return { index, plugin, owners };
   });

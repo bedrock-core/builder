@@ -12,21 +12,21 @@ import { Compiler, javascript, sourceKey } from './compiler.ts';
 import type { JsonArtifactModule } from './compiler.ts';
 import type { ScopedHook } from './compiler.ts';
 import { resolveConfig, trackConfigInputs } from './config.ts';
+import { declarations } from './declarations.ts';
 import { Lifecycle, selectedPacks } from './lifecycle.ts';
-import { entries, list, ordered, parallel, packRules, priority, scriptHooks } from './hooks.ts';
-import type { ResolvedConfig } from './config.ts';
+import { entries, list, ordered, parallel, packRules, HookRegistry, scriptHooks } from './hooks.ts';
 import type { Artifact, FileArtifact, FileContext, FileRef, JsonFormatting, PackOutputContext, PackInfo, StagedPackContext, StagedPackSetContext, BuildOutputContext, BuildOutputFile, VirtualModule, HookOrder } from './index.ts';
 import { jsonExtension, jsonOutputPath, parseJson } from './json.ts';
 import { isManifestSource, jsonManifestNames } from './manifest/paths.ts';
 import { prepareJobs } from './jobs.ts';
 import type { FileJob, RegisteredRule } from './jobs.ts';
 import { validateManifest } from './manifest/index.ts';
-import { packRelative, resolvePacks } from './pack-manifests.ts';
+import { resolvePacks } from './pack-manifests.ts';
 import { selectPlugins, withLinkedPacks } from './plugin-packs.ts';
 import { ModuleTransforms } from './module-transforms.ts';
 import type { ModuleEmission, RegisteredModuleRule } from './module-transforms.ts';
 import { native } from './native.ts';
-import type { ArtifactClaim, GeneratedFile, Pack, PublicationTarget, SourceCopy } from './native.ts';
+import type { ArtifactClaim, GeneratedFile, PublicationTarget, SourceCopy } from './native.ts';
 
 const packageFile = new URL(import.meta.url.endsWith('.ts') ? '../package.json' : '../../package.json', import.meta.url);
 const { version: builderVersion } = JSON.parse(readFileSync(packageFile, 'utf8')) as { version: string };
@@ -103,7 +103,8 @@ async function prepareProject(lifecycle: Lifecycle, options: BuildOptions, input
   const extraOutputs = new Map<string, { label: string; produce: (context: BuildOutputContext) => readonly BuildOutputFile[] | Promise<readonly BuildOutputFile[]> }>();
 
   freezeSnapshot(packs);
-  const applications = selectPlugins(config, packs);
+  const registry = new HookRegistry(config.root, packs, manifestInput);
+  const applications = selectPlugins(config, packs, registry);
 
   lifecycle.concurrency = config.concurrency;
   const declarations = await lifecycle.resolve(applications, {
@@ -113,8 +114,8 @@ async function prepareProject(lifecycle: Lifecycle, options: BuildOptions, input
   let sequence = 0;
 
   for (const { plugin, owners, api } of declarations) {
-    rules.push(...packRules(plugin, owners));
-    lifecycle.register(plugin, owners, api);
+    rules.push(...packRules(plugin, owners, registry));
+    lifecycle.register(plugin, owners, api, registry);
 
     for (const hook of entries(plugin.finalize, 'finalize')) {
       for (const pack of selectedPacks(owners, hook, plugin.name)) {
@@ -185,22 +186,6 @@ async function prepareProject(lifecycle: Lifecycle, options: BuildOptions, input
     }
   }
 
-  for (const pack of packs) {
-    const transforms = lifecycle.transforms.filter(hook => hook.pack === pack);
-
-    if (transforms.length) {
-      const entries = new Set(pack.entries.map(entry => entry.source));
-
-      for (const file of pack.files) {
-        if (entries.has(file.path) || manifestInput(file)) {
-          for (const hook of transforms) {
-            hook.paths.delete(file.path);
-          }
-        }
-      }
-    }
-  }
-
   ordered(finalizers);
   ordered(validators);
   ordered(packSetValidators);
@@ -230,28 +215,14 @@ async function prepareProject(lifecycle: Lifecycle, options: BuildOptions, input
     }
   }
 
-  rules.sort((left, right) => priority(left) - priority(right));
-  const schedule = prepareJobs(config, packs, rules, (pack, rule) => matchedFiles(config, pack, rule, manifestInput),
+  ordered(rules, item => item.rule.order);
+  const schedule = prepareJobs(config, packs, rules,
     (pack, target) => (target === 'runtime' && Boolean(config.packScripts.get(pack.id)?.rolldown?.plugins?.length))
       || hooks.some(hook => hook.target === target && (hook.packs?.includes(pack.id) ?? true))
       || moduleRules.some(entry => entry.target === target && entry.hook.cache === undefined
         && (entry.packs?.includes(pack.id) ?? true)), finalizers.length > 0);
 
   return { config, packs, applications, byId, configKey: inputs.cacheKey(), manifestInputs, manifestInput, hooks, moduleRules, finalizers, validators, packSetValidators, extraOutputs, schedule, packOutputs };
-}
-
-function matchedFiles(config: ResolvedConfig, pack: Pack, { rule, select }: RegisteredRule, manifestInput: (file: FileRef) => boolean) {
-  const files = pack.files.filter(file => rule.readManifests || !manifestInput(file));
-
-  if (!rule.projectRelative) {
-    return select(files).slice();
-  }
-
-  const matches = new Set(select(files.map(file => ({
-    ...file, path: packRelative(config.root, file.absolutePath),
-  }))).map(file => file.absolutePath));
-
-  return files.filter(file => matches.has(file.absolutePath));
 }
 
 export async function plan(options: BuildOptions = {}) {
@@ -285,8 +256,8 @@ export async function plan(options: BuildOptions = {}) {
       dependencies: pack.dependencies,
       runtimeExternals: pack.externals,
       entries: pack.entries,
-      transformFile: ordered(lifecycle.transforms.filter(hook => hook.pack === pack && hook.paths.size))
-        .map(hook => ({ ...describe(hook), files: [...hook.paths] })),
+      transformFile: ordered(lifecycle.transforms.filter(hook => hook.pack === pack))
+        .map(hook => ({ ...describe(hook), files: hook.files.map(file => file.path) })),
       generatePack: ordered(lifecycle.generators.filter(hook => hook.pack === pack)).map(describe),
       writePack: ordered(lifecycle.writers.filter(hook => hook.pack === pack)).map(describe),
       fileRules: schedule.fileJobs.filter(job => job.pack === pack)
@@ -320,16 +291,16 @@ export async function build(options: BuildOptions = {}, host?: BuildHost) {
   const overlay = new Map<string, string>();
   const transformed = new Map<string, string>();
   const artifacts = new Map<string, JsonArtifactModule>();
-  const artifactOwners = new Map<string, string>();
-  const rulePositions = new Map(schedule.fileJobs.map(job => [job.id, job.ruleIndex]));
-  const ledger = new native.ArtifactLedger();
+  const { ledger } = schedule;
   const generated = new Map<string, GeneratedFile & { replace: boolean; id?: string; category?: string }>();
   const fingerprints = new Map<string, { pack: string; path: string; patterns: readonly string[]; pretty?: JsonFormatting | false }>();
   const virtual = new Map(packs.map(pack => [pack.id, new Map<string, VirtualModule>()]));
+  const discovery = declarations(config, byId, transformed, overlay);
   const cache = new BuildCache(config.root, options.cache !== false, (kind, key) => {
     switch (kind) {
       case 'overlay': return overlay.get(key);
       case 'artifact': return artifacts.get(key);
+      case 'discovery': return discovery.key(key);
 
       case 'module': {
         const separator = key.indexOf(':');
@@ -416,13 +387,7 @@ export async function build(options: BuildOptions = {}, host?: BuildHost) {
       }
     }
 
-    ledger.reserve(job, claims);
-
-    for (const claim of claims) {
-      if (claim.kind === 'artifact') {
-        artifactOwners.set(claim.key, job);
-      }
-    }
+    ledger.reserve(job, claims, exposeImports);
 
     let updated = false;
 
@@ -549,28 +514,36 @@ export async function build(options: BuildOptions = {}, host?: BuildHost) {
     }
 
     const pipeline = ordered(lifecycle.transforms);
-    const tasks = packs.flatMap((pack) => {
-      const hooks = pipeline.filter(hook => hook.pack === pack);
+    const selected = new Map<FileRef, typeof pipeline>();
 
-      return pack.files.filter(file => hooks.some(hook => hook.paths.has(file.path))).map(file => ({ pack, file, hooks }));
-    });
+    for (const hook of pipeline) {
+      for (const file of hook.files) {
+        const hooks = selected.get(file);
 
-    await parallel(tasks, config.concurrency, async ({ pack, file, hooks }) => {
+        if (hooks) {
+          hooks.push(hook);
+        } else {
+          selected.set(file, [hook]);
+        }
+      }
+    }
+
+    const tasks = packs.flatMap(pack => pack.files.filter(file => selected.has(file)).map(file => ({ pack, file })));
+
+    await parallel(tasks, config.concurrency, async ({ pack, file }) => {
       let content = await readFile(file.absolutePath, 'utf8');
       let changed = false;
 
-      for (const hook of hooks) {
-        if (hook.paths.has(file.path)) {
-          const result = await hook.run({ ...hook.api, pack, file }, content);
+      for (const hook of selected.get(file)!) {
+        const result = await hook.run({ ...hook.api, pack, file }, content);
 
-          if (result != null) {
-            if (typeof result !== 'string') {
-              throw new Error('transformFile must return text for ' + file.path);
-            }
-
-            changed = true;
-            content = result;
+        if (result != null) {
+          if (typeof result !== 'string') {
+            throw new Error('transformFile must return text for ' + file.path);
           }
+
+          changed = true;
+          content = result;
         }
       }
 
@@ -602,18 +575,7 @@ export async function build(options: BuildOptions = {}, host?: BuildHost) {
     const jobFiles = job.files.filter(file => !claimed.has(file.path) || (rule.readManifests && manifestInput(file)));
     const scope = [config.profile, config.pretty, pack.id, pack.root, pack.kind, pack.uuid, pack.namespace, pack.dependencies];
     const batchFiles = jobFiles.map(file => file.path);
-    const importedArtifacts = new Set([...(job.requires ?? []), ...(job.imports ?? [])].filter(id => artifacts.has(id)));
-
-    if (job.importPrefixes?.length) {
-      for (const id of artifacts.keys()) {
-        if (job.importPrefixes.some(prefix => id.startsWith(prefix))) {
-          importedArtifacts.add(id);
-        }
-      }
-    }
-
-    const position = (id: string) => rulePositions.get(artifactOwners.get(id)!) ?? -1;
-    const imported = [...importedArtifacts].sort((a, b) => position(a) - position(b) || (a < b ? -1 : a > b ? 1 : 0));
+    const imported = ledger.imports(job.id);
 
     const cached = await cache.run(
       ['file-rule', job.id, rule.cache, configKey, scope, batchFiles, imported, transformed.size ? jobFiles.map(source => transformed.get(source.absolutePath)) : undefined],
@@ -683,14 +645,7 @@ export async function build(options: BuildOptions = {}, host?: BuildHost) {
               return result.value.value;
             },
             readArtifact(id: string, { optional = false }: { optional?: boolean } = {}) {
-              if (!job.requires?.includes(id) && !job.imports?.includes(id)
-                && !job.importPrefixes?.some(prefix => id.startsWith(prefix))) {
-                throw new Error(job.id + ' reads undeclared artifact ' + id);
-              }
-
-              if (!optional) {
-                ledger.require(job.id, [id]);
-              }
+              ledger.checkRead(job.id, id, optional);
 
               const artifact = artifacts.get(id);
 
@@ -700,6 +655,7 @@ export async function build(options: BuildOptions = {}, host?: BuildHost) {
             },
             evaluate: (file, options) => compiler.evaluate(pack, input(file.path), options?.export, trace, capture),
             evaluateModule: (file, options) => compiler.evaluateModule(pack, input(file.path), options, trace, capture),
+            findCalls: options => discovery.find(pack, options, trace),
           };
         }
 
@@ -719,13 +675,6 @@ export async function build(options: BuildOptions = {}, host?: BuildHost) {
       replace: artifact.kind === 'json' && artifact.replaceSource === true && jsonExtension.test(artifact.path),
     }));
 
-    for (const { artifact } of outputs) {
-      if ((artifact.kind === 'intermediate' || artifact.kind === 'json') && artifact.id !== undefined
-        && !job.produces?.includes(artifact.id) && !job.producesPrefixes?.some(prefix => artifact.id!.startsWith(prefix))) {
-        throw new Error(job.id + ' emitted undeclared artifact ' + artifact.id);
-      }
-    }
-
     return () => {
       emitModules(emissions);
       emit(job.id, outputs);
@@ -737,7 +686,7 @@ export async function build(options: BuildOptions = {}, host?: BuildHost) {
       compilations.push(...reports);
 
       if (job.produces?.length) {
-        ledger.verify(job.id, job.produces);
+        ledger.verify(job.id);
       }
     };
   }
@@ -1039,7 +988,7 @@ export async function build(options: BuildOptions = {}, host?: BuildHost) {
     for (const batch of schedule.batches) {
       const results = await Promise.allSettled(batch.map(async (job) => {
         if (job.requires?.length) {
-          ledger.require(job.id, job.requires);
+          ledger.checkInputs(job.id);
         }
 
         switch (job.kind) {
