@@ -37,16 +37,15 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@bedrock-core/bds-runner@npm:0.3.0":
-  version: 0.3.0
-  resolution: "@bedrock-core/bds-runner@npm:0.3.0"
+"@bedrock-core/bds-runner@npm:1.0.0":
+  version: 1.0.0
+  resolution: "@bedrock-core/bds-runner@npm:1.0.0"
   dependencies:
-    jiti: "npm:^2.7.0"
     prismarine-nbt: "npm:^2.7.0"
     yauzl: "npm:^3.2.0"
   bin:
     bc-bds: bin/bc-bds.mjs
-  checksum: 10c0/c486a5e5ba2adec99923c01878b4348b3a594ea4e8827b3300d33072dc50266cd2217e8fef73228f9dcd0185e18fd6c9e867976af5c4dc86cddfba1acf4ff4b5
+  checksum: 10c0/2c9c05d3e76eadef384d82fd6de9aa9440e90dd598d0c7be262c8f26745b86fb307845f828a51e4e691068492c25efa943f0caa1839c75a629a252f813efc0e8
   languageName: node
   linkType: hard
 
@@ -75,7 +74,7 @@ __metadata:
     jsonc-parser: "npm:3.3.1"
     typescript-native: "npm:typescript@7.1.0-beta"
     yauzl: "npm:3.4.0"
-  checksum: 10c0/3bbb9f61d53a36e6bcffe8bafeed2f1adf199d346ccfb47705a0193ddb3c7ce5ae51ec92480b042b1f59737b22fff454fe9ea7ac64d37e64cbe4e3700fd45cf6
+  checksum: 10c0/66a11ee3f11b51d642a1979d316704c4437dd7827b4e099c2309d793853fa82992bb7665d95524bafb5776ee9a9c4351da62d7d18302f5773dca948129503a62
   languageName: node
   linkType: hard
 
@@ -129,7 +128,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@bedrock-core/builder@workspace:."
   dependencies:
-    "@bedrock-core/bds-runner": "npm:0.3.0"
+    "@bedrock-core/bds-runner": "npm:1.0.0"
     "@bedrock-core/builder-bundler": "npm:0.3.0"
     "@bedrock-core/builder-generator": "workspace:*"
     "@bedrock-core/builder-validation": "workspace:*"
@@ -4501,15 +4500,6 @@ __metadata:
   version: 4.0.0
   resolution: "isexe@npm:4.0.0"
   checksum: 10c0/5884815115bceac452877659a9c7726382531592f43dc29e5d48b7c4100661aed54018cb90bd36cb2eaeba521092570769167acbb95c18d39afdccbcca06c5ce
-  languageName: node
-  linkType: hard
-
-"jiti@npm:^2.7.0":
-  version: 2.7.0
-  resolution: "jiti@npm:2.7.0"
-  bin:
-    jiti: lib/jiti-cli.mjs
-  checksum: 10c0/1b1e2310a490dce1aeea3da5f5dfe18273516c20ce48be2e98eb8ea452d5f3dcc8fd0cfd6d28b4052a24c5dbab6e3089b2d7e79f0bce7915b10d750929563c42
   languageName: node
   linkType: hard
 
