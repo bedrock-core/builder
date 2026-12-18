@@ -29,3 +29,7 @@ walkdir = "2"
 
 [build-dependencies]
 napi-build = "2.7.0"
+
+[dev-dependencies]
+# The Rust test executable runs outside Node, so it must resolve Node-API symbols dynamically.
+napi = { version = "3.16.3", default-features = false, features = ["dyn-symbols"] }
