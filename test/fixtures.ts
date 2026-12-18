@@ -5,7 +5,7 @@ import { setupProject } from '../test-support/project.ts';
 
 export { cli, run } from '../test-support/project.ts';
 
-type Fixture = 'basic' | 'manifest-profiles' | 'generator' | 'generator-addon' | 'generated-imports' | 'incremental' | 'validation' | 'json-compat' | 'module-artifacts' | 'pack-scripts';
+type Fixture = 'acceptance' | 'basic' | 'manifest-profiles' | 'generator' | 'generator-addon' | 'generated-imports' | 'incremental' | 'validation' | 'json-compat' | 'module-artifacts' | 'pack-scripts';
 
 export function setup(t: TestContext, fixture: Fixture = 'basic') {
   const builder = fileURLToPath(new URL('../', import.meta.url));

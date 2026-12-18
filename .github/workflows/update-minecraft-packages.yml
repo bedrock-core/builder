@@ -8,6 +8,7 @@ on:
       - 'packages/asset-maps/**'
       - 'packages/bundler/src/vanilla/**'
       - 'packages/bundler/src/vanilla.ts'
+      - '.github/actions/acceptance/**'
       - '.github/actions/minecraft-package-setup/**'
       - '.github/workflows/*-minecraft-packages.yml'
       - 'sources.json'
@@ -226,12 +227,6 @@ jobs:
             if [[ -s "$dependencies" ]]; then git apply --3way --index "$dependencies"; fi
           fi
 
-          if [[ "$GITHUB_EVENT_NAME" != 'pull_request' ]]; then
-            fixture=fixtures/acceptance/package.json
-            validator=$(git show "$base:$fixture" | jq -r '.devDependencies["@minecraft/creator-tools"]')
-            npm pkg set --prefix fixtures/acceptance "devDependencies.@minecraft/creator-tools=$validator"
-            git add -- "$fixture"
-          fi
           mkdir -p "$RUNNER_TEMP/minecraft-plan"
           {
             echo "base=$base"
@@ -241,10 +236,6 @@ jobs:
         with:
           package: both
           directory: .
-      - name: Install published generation tools
-        if: github.event_name != 'pull_request' && inputs.target != 'types'
-        run: |
-          npm install --prefix "$RUNNER_TEMP/bds-runner" --ignore-scripts --no-audit @bedrock-core/bds-runner@0.3.0
       - name: Discover updated source pins
         if: github.event_name != 'pull_request'
         env:
@@ -252,7 +243,7 @@ jobs:
           TARGET: ${{ inputs.target || 'both' }}
           SCHEMA_TAG: ${{ inputs.schema_tag }}
           SAMPLES_TAG: ${{ inputs.samples_tag }}
-          BUILDER_BDS_RUNNER: ${{ runner.temp }}/bds-runner/node_modules/@bedrock-core/bds-runner/bin/bc-bds.mjs
+          BUILDER_BDS_RUNNER: ${{ github.workspace }}/node_modules/@bedrock-core/bds-runner/bin/bc-bds.mjs
         run: |
           args=()
           if [[ -n "$SCHEMA_TAG" ]]; then args+=(--schema-tag "$SCHEMA_TAG"); fi
@@ -347,7 +338,7 @@ jobs:
         id: inputs
         env:
           COMMON: ${{ hashFiles('package.json', 'yarn.lock', '.yarnrc.yml', '.github/workflows/update-minecraft-packages.yml', '.github/actions/minecraft-package-setup/**', 'scripts/minecraft-update.ts') }}
-          TYPES: ${{ hashFiles('packages/bedrock-types/src/**', 'packages/bedrock-types/fixtures/*.ts', 'packages/bedrock-types/fixtures/*.mcstructure', 'packages/bedrock-types/types/**', 'packages/bedrock-types/confirmed-issues.json', 'packages/bedrock-types/package.json', 'packages/bedrock-types/README.md', 'packages/bedrock-types/LICENSE', 'packages/validation/src/creator-tools.ts', 'packages/validation/src/document-types.ts', 'fixtures/acceptance/package.json') }}
+          TYPES: ${{ hashFiles('packages/bedrock-types/src/**', 'packages/bedrock-types/fixtures/*.ts', 'packages/bedrock-types/fixtures/*.mcstructure', 'packages/bedrock-types/types/**', 'packages/bedrock-types/confirmed-issues.json', 'packages/bedrock-types/package.json', 'packages/bedrock-types/README.md', 'packages/bedrock-types/LICENSE', 'packages/validation/src/creator-tools.ts', 'packages/validation/src/document-types.ts', 'packages/validation/package.json') }}
           ASSETS: ${{ hashFiles('packages/asset-maps/src/**', 'packages/asset-maps/definitions/**', 'packages/asset-maps/data/*.json', 'packages/asset-maps/data/*.txt', format('packages/asset-maps/data/releases/{0}/**', matrix.version), 'packages/asset-maps/package.json', 'packages/asset-maps/README.md', 'packages/asset-maps/LICENSE', 'packages/bedrock-types/src/files.ts', 'packages/bedrock-types/src/inputs/tar.ts', 'packages/bundler/src/vanilla/**', 'packages/bundler/src/vanilla.ts') }}
         run: |
           fingerprint="$TYPES"
@@ -371,14 +362,11 @@ jobs:
         with:
           path: .bds/cache
           key: bds-${{ runner.os }}-${{ matrix.gameChannel }}-${{ matrix.gameVersion }}
-      - name: Install BDS Runner for the document fixtures
-        if: steps.verified.outputs.cache-hit != 'true' && matrix.gameVersion
-        run: npm install --prefix "$RUNNER_TEMP/bds-runner" --ignore-scripts --no-audit @bedrock-core/bds-runner@0.3.0
       - name: Generate and verify the pinned archive
         id: verify
         if: steps.verified.outputs.cache-hit != 'true'
         env:
-          BUILDER_BDS_RUNNER: ${{ runner.temp }}/bds-runner/node_modules/@bedrock-core/bds-runner/bin/bc-bds.mjs
+          BUILDER_BDS_RUNNER: ${{ github.workspace }}/node_modules/@bedrock-core/bds-runner/bin/bc-bds.mjs
           BUILDER_BDS_CACHE: ${{ github.workspace }}/.bds/cache
         run: |
           args=()
@@ -534,45 +522,22 @@ jobs:
         env:
           COMPATIBILITY_ROW: ${{ toJSON(matrix) }}
         run: yarn node scripts/minecraft-acceptance.ts "$RUNNER_TEMP/minecraft-candidates" "$RUNNER_TEMP/acceptance"
-      - name: Run Builder checks
-        if: ${{ !cancelled() && steps.acceptance.outputs.installed == 'true' }}
-        env:
-          BUILDER_ACCEPTANCE_DEPENDENCY_ROOT: ${{ runner.temp }}/acceptance
-        run: yarn check
-      - name: Verify Builder release packages
-        if: matrix.id == 'locked' && !cancelled() && steps.acceptance.outputs.installed == 'true'
-        env:
-          BUILDER_ACCEPTANCE_DEPENDENCY_ROOT: ${{ runner.temp }}/acceptance
-        run: yarn pack-release && yarn test:packages
-      - name: Run locked build acceptance
-        if: matrix.id == 'locked' && !cancelled() && steps.acceptance.outputs.installed == 'true'
-        env:
-          BUILDER_EXPECTED_TYPES_VERSION: ${{ steps.acceptance.outputs.types }}
-          BUILDER_ACCEPTANCE_DEPENDENCY_ROOT: ${{ runner.temp }}/acceptance
-          BUILDER_CREATOR_TOOLS_REPORT: ${{ runner.temp }}/builder-creator-tools.json
-        run: yarn acceptance
       - uses: actions/cache@v6
         if: matrix.id != 'locked' && !cancelled() && steps.acceptance.outputs.installed == 'true' && env.ACT != 'true'
         with:
           path: .bds/cache
           key: bds-${{ runner.os }}-${{ matrix.gameChannel }}-${{ matrix.gameVersion }}
-      - name: Install the published BDS Runner
-        id: runner
-        if: matrix.id != 'locked' && !cancelled() && steps.acceptance.outputs.installed == 'true'
-        run: npm install --prefix "$RUNNER_TEMP/bds-runner" --ignore-scripts --no-audit @bedrock-core/bds-runner@0.3.0
-      - name: Run GameTests on the exact BDS build
-        if: matrix.id != 'locked' && !cancelled() && steps.runner.outcome == 'success'
+      - uses: ./.github/actions/acceptance
+        if: ${{ !cancelled() && steps.acceptance.outputs.installed == 'true' }}
+        with:
+          native: ${{ matrix.id != 'locked' }}
         env:
           BC_BDS_VERSION: ${{ matrix.gameVersion }}
           BC_BDS_CHANNEL: ${{ matrix.gameChannel }}
-          # Match Creator Tools' offline engine checks to the fixture's target.
-          MCT_TEST_PINNED_MC_VERSION: ${{ matrix.engineVersion }}
           BUILDER_EXPECTED_TYPES_VERSION: ${{ steps.acceptance.outputs.types }}
           BUILDER_ACCEPTANCE_DEPENDENCY_ROOT: ${{ runner.temp }}/acceptance
           BUILDER_CREATOR_TOOLS_REPORT: ${{ runner.temp }}/builder-creator-tools.json
-          BUILDER_BDS_RUNNER: ${{ runner.temp }}/bds-runner/node_modules/@bedrock-core/bds-runner/bin/bc-bds.mjs
           BUILDER_BDS_RESULT: ${{ runner.temp }}/builder-gametest.json
-        run: yarn acceptance:native
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() && env.ACT != 'true' }}
         with:
@@ -584,7 +549,6 @@ jobs:
             ${{ runner.temp }}/builder-creator-tools.json
             ${{ runner.temp }}/builder-gametest.json
             .bds/logs/**/*.log
-            .bedrock-core/release/tarballs/verified*.json
           if-no-files-found: ignore
 
   gate:

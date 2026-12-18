@@ -38,8 +38,32 @@ jobs:
           commit-message: 'chore(release): version packages'
           pr-title: 'chore(release): version packages'
 
+  verify-windows:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.scope == 'builder'
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: bedrock-core/.github/.github/actions/setup-yarn@main
+        with:
+          lockfile: yarn.lock
+      - run: yarn install --immutable
+      - uses: ./.github/actions/acceptance
+      - run: yarn pack-release
+      - run: yarn test:packages
+      - uses: actions/upload-artifact@v7
+        with:
+          name: builder-release-verification-windows
+          include-hidden-files: true
+          path: .bedrock-core/release/tarballs/verified*.json
+          if-no-files-found: error
+
   publish:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    needs: verify-windows
+    if: >-
+      !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+      (inputs.scope == 'cli' || needs.verify-windows.result == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -62,8 +86,8 @@ jobs:
           echo "BEDROCK_CLI_SMOKE_SUMMARY=$RUNNER_TEMP/cli-smoke-summary.json" >> "$GITHUB_ENV"
           echo "BC_BDS_HOME=$GITHUB_WORKSPACE/.bds" >> "$GITHUB_ENV"
       - uses: ./.github/actions/acceptance
-        with:
-          mode: ${{ inputs.scope == 'cli' && 'registry' || 'candidates' }}
+        env:
+          BUILDER_CREATOR_TOOLS_REPORT: ${{ runner.temp }}/builder-creator-tools.json
       - name: Verify release archives
         run: yarn release
       - name: Pack CLI candidate
@@ -82,9 +106,10 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: builder-release-verification
+          include-hidden-files: true
           path: |
             .bedrock-core/release/tarballs/verified*.json
-            .bedrock-core/acceptance/candidate-*/archives/index.json
+            ${{ runner.temp }}/builder-creator-tools.json
           if-no-files-found: ignore
       - name: Keep CLI smoke evidence
         if: always() && inputs.scope == 'cli'

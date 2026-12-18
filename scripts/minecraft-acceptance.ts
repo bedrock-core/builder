@@ -14,6 +14,13 @@ const plan = JSON.parse(await readFile(path.join(archives, 'packages.json'), 'ut
   packages: Record<string, Record<string, { file: string; version: string }>>;
 };
 const candidates = plan.packages[target.id];
+
+assert(candidates, 'Missing package plan for ' + target.id);
+
+if (target.apiChannel === 'locked') {
+  assert(candidates['bedrock-types'], 'The locked target requires the workspace Bedrock Types archive');
+}
+
 const fixture = JSON.parse(await readFile('fixtures/acceptance/package.json', 'utf8')) as { name: string; dependencies: Record<string, string> };
 const { packageManager } = JSON.parse(await readFile('package.json', 'utf8')) as { packageManager: string };
 const npmPath = process.platform === 'win32' ? path.join(path.dirname(process.execPath), 'node_modules/npm/bin/npm-cli.js') : undefined;
@@ -59,12 +66,12 @@ if (target.apiChannel !== 'locked') {
   }
 }
 
-if (process.env.GITHUB_OUTPUT) {
-  await appendFile(process.env.GITHUB_OUTPUT, 'installed=true\ntypes=' + (candidates['bedrock-types']?.version ?? '') + '\n');
-}
-
 if (target.apiChannel !== 'locked' && candidates['asset-maps']) {
   const maps = await generateVanillaAssets({ mapsIndex: assetMapsIndex(output), targetVersion: target.engineVersion, dependencyRoot: output });
 
   assert(maps.catalog?.models && Object.keys(maps.catalog.models).length, maps.unavailable ?? 'The installed Asset Maps must compose with Mojang Samples');
+}
+
+if (process.env.GITHUB_OUTPUT) {
+  await appendFile(process.env.GITHUB_OUTPUT, 'installed=true\ntypes=' + (candidates['bedrock-types']?.version ?? '') + '\n');
 }

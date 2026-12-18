@@ -43,15 +43,15 @@ jobs:
 
       - name: Check CLI
         run: |
-          yarn workspace @bedrock-core/cli lint
-          yarn workspace @bedrock-core/cli test
+          yarn prepare:types
           yarn lint
           yarn typecheck
+          yarn build:native
+          yarn workspace @bedrock-core/cli lint
+          yarn workspace @bedrock-core/cli test
 
-      - name: Pack CLI and builder
-        run: |
-          yarn pack-release
-          yarn workspace @bedrock-core/cli pack --out "$BEDROCK_CLI_TARBALL"
+      - name: Pack CLI
+        run: yarn workspace @bedrock-core/cli pack --out "$BEDROCK_CLI_TARBALL"
 
       - name: Record source commit
         run: echo "$GITHUB_SHA" > "$RUNNER_TEMP/cli-source-sha.txt"
