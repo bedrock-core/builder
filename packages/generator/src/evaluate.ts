@@ -7,7 +7,7 @@ import type { JsonValue, ManyTemplate } from './templates.ts';
 export const declaration = /\.d\.(?:ts|mts|cts)$/;
 export const source = /\.(?:ts|js|mts|cts|mjs|cjs)$/;
 
-const helpers = fileURLToPath(new URL('./templates.ts', import.meta.url)).replaceAll('\\', '/');
+const helpers = fileURLToPath(new URL(import.meta.url.endsWith('.ts') ? './templates.ts' : './templates.js', import.meta.url)).replaceAll('\\', '/');
 
 function portableBasename(name: unknown, file: string): string {
   if (typeof name !== 'string' || !name.trim() || name === '.' || name === '..'

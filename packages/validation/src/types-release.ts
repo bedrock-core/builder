@@ -21,7 +21,7 @@ export interface TypeSelection {
 export const checkerVersion = version;
 export const typeImplementation = [
   new URL(import.meta.url),
-  new URL('./document-types.ts', import.meta.url),
+  new URL(import.meta.url.endsWith('.ts') ? './document-types.ts' : './document-types.js', import.meta.url),
 ];
 
 function track(version: string): string {

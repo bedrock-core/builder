@@ -1,11 +1,12 @@
 import { spawnSync } from 'node:child_process';
-import { copyFile } from 'node:fs/promises';
+import { copyFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../native/', import.meta.url));
 const target = join(root, 'target');
-const result = spawnSync('cargo', ['build', '--locked', '--manifest-path', join(root, 'Cargo.toml'), '--target-dir', target], { stdio: 'inherit' });
+const release = process.argv.includes('--release');
+const result = spawnSync('cargo', ['build', '--locked', ...release ? ['--release'] : [], '--manifest-path', join(root, 'Cargo.toml'), '--target-dir', target], { stdio: 'inherit' });
 
 if (result.error) {
   throw result.error;
@@ -25,4 +26,11 @@ if (!library) {
   throw new Error('Unsupported native build platform: ' + process.platform);
 }
 
-await copyFile(join(target, 'debug', library), join(root, 'builder.node'));
+if (release) {
+  const output = join(root, '../.bedrock-core/release/native');
+
+  await mkdir(output, { recursive: true });
+  await copyFile(join(target, 'release', library), join(output, `${process.platform}-${process.arch}.node`));
+} else {
+  await copyFile(join(target, 'debug', library), join(root, 'builder.node'));
+}

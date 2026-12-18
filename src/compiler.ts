@@ -8,7 +8,7 @@ import { rolldown, RolldownMagicString, VERSION } from 'rolldown';
 import { parseSync, Visitor } from 'rolldown/utils';
 import type { BuildCache, InputTrace } from './cache.ts';
 import { digest, observeModuleAncestors } from './cache.ts';
-import type { EvaluatedModule, FileContext, FileRef, ModuleEvaluationOptions, ScriptOptions, VirtualModule } from './index.ts';
+import type { EvaluatedModule, FileContext, FileRef, ModuleEvaluationOptions, PluginContext, ScriptOptions, VirtualModule } from './index.ts';
 import { jsonExtension, jsonOutputPath } from './json.ts';
 import type { ModuleEmission, ModuleTransforms, RegisteredModuleRule } from './module-transforms.ts';
 import type { Pack, ScriptEntry } from './native.ts';
@@ -22,7 +22,7 @@ const commonNativeModules = ['@minecraft/server', '@minecraft/server-ui', '@mine
   '@minecraft/server-net', '@minecraft/server-gametest', '@minecraft/server-editor',
   '@minecraft/server-graphics', '@minecraft/debug-utilities', '@minecraft/common'];
 
-export const javascript = { parseSync, Visitor, RolldownMagicString };
+export const javascript: PluginContext['javascript'] = { parseSync, Visitor, RolldownMagicString };
 
 export interface ScopedHook {
   plugin: Plugin;

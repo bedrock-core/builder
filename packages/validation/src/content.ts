@@ -312,7 +312,7 @@ export async function validatePackDocuments(options: ContentValidationOptions): 
 
   const implementation = [
     new URL(import.meta.url),
-    new URL('./document-rules.ts', import.meta.url),
+    new URL(import.meta.url.endsWith('.ts') ? './document-rules.ts' : './document-rules.js', import.meta.url),
     ...(backend?.typeImplementation ?? []),
   ];
   const revision = options.reuse

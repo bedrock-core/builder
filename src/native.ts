@@ -141,4 +141,6 @@ export interface Native {
   stagePublication(root: string, sourceRoots: readonly string[], protectedInputs: readonly string[], copies: readonly SourceCopy[], generated: readonly GeneratedFile[], targets: readonly PublicationTarget[], lockKey: (path: string) => string): StagedPublication;
 }
 
-export const native = createRequire(import.meta.url)('../native/builder.node') as Native;
+const binary = import.meta.url.endsWith('.ts') ? 'builder.node' : `${process.platform}-${process.arch}.node`;
+
+export const native = createRequire(import.meta.url)('../native/' + binary) as Native;

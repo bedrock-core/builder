@@ -7,6 +7,7 @@
     ".": "./src/index.ts",
     "./manifest": "./src/manifest/index.ts",
     "./compiler": "./src/evaluate.ts",
+    "./testing": "./src/testing.ts",
     "./schemas/pack-manifest.schema.json": "./schemas/pack-manifest.schema.json"
   },
   "scripts": {
@@ -31,6 +32,9 @@
     "local:publish": "node scripts/local-packages.mjs publish",
     "local:check": "node scripts/local-packages.mjs check",
     "test:local-packages": "node --test scripts/test/local-registry.test.mjs scripts/test/local-packages.test.mjs",
+    "pack-release": "node scripts/pack-release.ts",
+    "test:packages": "node scripts/test-packages.ts",
+    "release": "yarn prepare:types && yarn check && yarn acceptance && yarn pack-release && yarn test:packages",
     "publish-release": "node scripts/publish-release.ts",
     "changeset": "changeset",
     "changeset:status": "changeset status --verbose",
@@ -76,13 +80,14 @@
   "packageManager": "yarn@4.16.0",
   "license": "MIT",
   "files": [
-    "dist/**",
-    "!dist/schemas/**",
+    "dist/src/**",
+    "dist/native/**",
     "schemas/pack-manifest.schema.json",
     "./README.md",
     "./LICENSE"
   ],
   "publishConfig": {
+    "executableFiles": ["./dist/src/cli.js"],
     "bin": {
       "bc-builder": "./dist/src/cli.js"
     },
@@ -94,6 +99,10 @@
       "./manifest": {
         "types": "./dist/src/manifest/index.d.ts",
         "default": "./dist/src/manifest/index.js"
+      },
+      "./testing": {
+        "types": "./dist/src/testing.d.ts",
+        "default": "./dist/src/testing.js"
       },
       "./compiler": {
         "types": "./dist/src/evaluate.d.ts",

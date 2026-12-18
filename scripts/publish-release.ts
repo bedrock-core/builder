@@ -171,6 +171,19 @@ export async function publishRelease(root: string, options: PublishOptions, serv
     }
   }
 
+  if (options.scope === 'builder' && !options.dryRun) {
+    for (const target of ['linux-x64', 'win32-x64']) {
+      const file = path.join(directory, 'verified-' + target + '.json');
+      const report = JSON.parse(await readFile(file, 'utf8')) as { target: string; integrities: Record<string, string> };
+
+      for (const pkg of ordered) {
+        if (!released.has(pkg.name) && (report.target !== target || report.integrities[pkg.name] !== verification.integrities[pkg.name])) {
+          throw new Error('Missing matching ' + target + ' verification for ' + pkg.name);
+        }
+      }
+    }
+  }
+
   // Check every unreleased archive and current source before publishing any package.
   for (const pkg of ordered) {
     if (released.has(pkg.name)) {

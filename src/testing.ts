@@ -5,8 +5,11 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const cli = fileURLToPath(new URL('../src/cli.ts', import.meta.url));
+export { build } from './build.ts';
 
+export const cli = fileURLToPath(new URL(import.meta.url.endsWith('.ts') ? './cli.ts' : './cli.js', import.meta.url));
+
+/** Copy a fixture into a disposable project and link the selected installed dependencies. */
 export async function setupProject(t: { after(cleanup: () => Promise<void>): void }, fixture: string,
   dependencies: Readonly<Record<string, string>>, copyPackages: readonly string[] = []) {
   const root = await mkdtemp(join(tmpdir(), 'bedrock-core-plugin-test-'));
@@ -38,6 +41,7 @@ export async function setupProject(t: { after(cleanup: () => Promise<void>): voi
   return root;
 }
 
+/** Invoke the current Builder CLI in a test project. */
 export function run(root: string, command: string, ...args: string[]) {
   const result = spawnSync(process.execPath, [cli, command, ...args], { cwd: root, encoding: 'utf8' });
 

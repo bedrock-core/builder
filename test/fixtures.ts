@@ -1,9 +1,9 @@
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { setupProject } from '../test-support/project.ts';
+import { setupProject } from '@bedrock-core/builder/testing';
 
-export { cli, run } from '../test-support/project.ts';
+export { cli, run } from '@bedrock-core/builder/testing';
 
 type Fixture = 'acceptance' | 'basic' | 'manifest-profiles' | 'generator' | 'generator-addon' | 'generated-imports' | 'incremental' | 'validation' | 'json-compat' | 'module-artifacts' | 'pack-scripts';
 

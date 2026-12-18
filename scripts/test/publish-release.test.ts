@@ -44,6 +44,11 @@ async function fixture(t: TestContext, version = '0.1.0') {
 
   await writeFile(path.join(directory, 'index.json'), JSON.stringify(packages));
   await writeFile(path.join(directory, 'verified.json'), JSON.stringify({ integrities }));
+
+  for (const target of ['linux-x64', 'win32-x64']) {
+    await writeFile(path.join(directory, 'verified-' + target + '.json'), JSON.stringify({ target, integrities }));
+  }
+
   const published: string[][] = [];
   const packed: string[] = [];
   const requests: string[] = [];
@@ -146,6 +151,15 @@ test('rejects stale source anywhere in the selected group before the first publi
   assert.equal(f.published.length, 0);
   assert.equal(f.requests.length, 0);
 });
+test('Builder publication requires both platforms to verify the same bytes', async (t) => {
+  const f = await fixture(t);
+  const target = 'win32-x64';
+
+  await writeFile(path.join(f.directory, 'verified-' + target + '.json'), JSON.stringify({ target, integrities: {} }));
+  await assert.rejects(publishRelease(f.root, publishOptions([]), f.io), /Missing matching win32-x64 verification/);
+  assert.equal(f.published.length, 0);
+});
+
 test('rejects changed archives before publishing', async (t) => {
   const f = await fixture(t);
 

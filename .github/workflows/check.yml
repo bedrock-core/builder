@@ -22,12 +22,17 @@ jobs:
       - uses: ./.github/actions/acceptance
         env:
           BUILDER_CREATOR_TOOLS_REPORT: ${{ runner.temp }}/builder-creator-tools.json
-      - name: Keep Creator Tools report
+      - name: Test the installed packages on this platform
+        run: yarn pack-release && yarn test:packages
+      - name: Keep verification reports
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: builder-check-verification-${{ matrix.os }}
-          path: ${{ runner.temp }}/builder-creator-tools.json
+          include-hidden-files: true
+          path: |
+            ${{ runner.temp }}/builder-creator-tools.json
+            .bedrock-core/release/tarballs/verified*.json
           if-no-files-found: warn
       - name: Verify checks leave the checkout clean
         run: node -e "const {execFileSync}=require('node:child_process'); const changed=execFileSync('git',['status','--porcelain=v1'],{encoding:'utf8'}).trim(); if(changed){console.error(changed);process.exit(1)}"

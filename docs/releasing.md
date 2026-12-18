@@ -1,7 +1,7 @@
 # Releasing
 
 Builder packages and the scaffold CLI publish separately. Stable versions use
-the npm `latest` tag; prereleases use `next`. Both local npm authentication and
+the npm `latest` tag. Prereleases use `next`. Both local npm authentication and
 GitHub Actions trusted publishing use the npm CLI to publish verified tarballs.
 
 Each Builder stage and plugin has an independent Changesets version. A release
@@ -17,7 +17,7 @@ project-owned loopback registry and checks isolated installed consumers.
 ## Version and verify
 
 Apply queued Changesets, update the lockfile, and commit the resulting versions
-and changelogs before publishing:
+and changelogs before publishing.
 
 ```sh
 yarn version:packages
@@ -26,13 +26,30 @@ yarn release
 yarn publish-release --scope builder --dry-run
 ```
 
-`yarn release` runs offline checks, creates archives and verifies their installed
-APIs. Publication also compares each archive with its verification receipt and a
-fresh pack of the current source. Builder packages publish in dependency order.
+`yarn release` runs the source and fixture checks, then runs `yarn pack-release`
+and `yarn test:packages`. The latter installs the tarballs together in a fresh
+npm project, imports the JavaScript entry points, checks declarations and builds
+linked packs with the installed `bc-builder` command.
+
+## Verify both native targets
+
+Use the **Release** workflow on `main` for publication. It builds the Windows
+x64 binary, packages it alongside the Linux x64 binary and tests the same
+tarballs on both systems. The publisher checks the SHA-512 digests in both
+platform reports and compares each candidate with a fresh pack.
+
+For local verification, `yarn pack-release` includes the current platform.
+To test a combined package, run `yarn build:native --release` on the second
+platform at the same commit. Set `BUILDER_EXTRA_NATIVE` to the resulting
+`.bedrock-core/release/native/win32-x64.node` or `linux-x64.node` file before
+packing. Copy the tarballs and `index.json` to the other checkout and run
+`yarn test:packages` there. Keep both `verified-<platform>-x64.json` files
+beside `verified.json` in `.bedrock-core/release/tarballs/`. Repacking clears
+the verification records.
 
 ## Publish Builder packages
 
-Authenticate with npm locally, then publish and tag the Builder package group:
+After both platform checks, authenticate with npm and publish in dependency order.
 
 ```sh
 npm login --registry https://registry.npmjs.org

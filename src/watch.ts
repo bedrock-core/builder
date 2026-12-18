@@ -20,7 +20,7 @@ export type WatchMessage
 
 type WatchEvent = Extract<WatchMessage, { type: 'build' | 'error' }>;
 const debounce = 70;
-const workerPath = fileURLToPath(new URL('./watch-worker.ts', import.meta.url));
+const workerPath = fileURLToPath(new URL(import.meta.url.endsWith('.ts') ? './watch-worker.ts' : './watch-worker.js', import.meta.url));
 
 function within(parent: string, child: string) {
   const path = relative(sourceKey(parent), sourceKey(child));
