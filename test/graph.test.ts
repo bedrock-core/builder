@@ -27,13 +27,14 @@ test('plans generated imports as producer dependencies and batches independent j
   ]);
   await assert.rejects(stat(join(root, 'dist')), { code: 'ENOENT' });
 
+  const sideText = await readFile(join(root, 'packs/resources/data/side.txt'), 'utf8');
   const built = run(root, 'build');
 
   assert.equal(built.status, 0, built.stderr);
   assert.equal(await readFile(join(root, 'dist/gameplay/data/settings.json'), 'utf8'), '{"value":8}');
   const report = JSON.parse(await readFile(join(root, 'dist/gameplay/data/summary.json'), 'utf8'));
 
-  assert.deepEqual(report, { label: 'Independent inputs', input: { count: 4 }, side: 'independent\n' });
+  assert.deepEqual(report, { label: 'Independent inputs', input: { count: 4 }, side: sideText });
   await assert.rejects(stat(join(root, 'dist/resources/data/side.txt')), { code: 'ENOENT' });
 });
 

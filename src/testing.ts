@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cp, mkdir, mkdtemp, rm, symlink } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, realpath, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,7 +12,7 @@ export const cli = fileURLToPath(new URL(import.meta.url.endsWith('.ts') ? './cl
 /** Copy a fixture into a disposable project and link the selected installed dependencies. */
 export async function setupProject(t: { after(cleanup: () => Promise<void>): void }, fixture: string,
   dependencies: Readonly<Record<string, string>>, copyPackages: readonly string[] = []) {
-  const root = await mkdtemp(join(tmpdir(), 'bedrock-core-plugin-test-'));
+  const root = await mkdtemp(join(await realpath(tmpdir()), 'bedrock-core-plugin-test-'));
 
   t.after(() => rm(root, { recursive: true, force: true }));
   await cp(fixture, root, {

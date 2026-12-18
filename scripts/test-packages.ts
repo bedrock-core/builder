@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,7 +16,7 @@ const packages = JSON.parse(await readFile(join(directory, 'index.json'), 'utf8'
 const expected = ['builder', 'builder-generator', 'builder-validation', 'bedrock-types', 'cli'].map(name => '@bedrock-core/' + name);
 const integrities: Record<string, string> = {};
 const dependencies: Record<string, string> = {};
-const project = await mkdtemp(join(tmpdir(), 'builder-installed-'));
+const project = await mkdtemp(join(await realpath(tmpdir()), 'builder-installed-'));
 
 function npm(...args: string[]) {
   const cli = join(dirname(process.execPath), 'node_modules/npm/bin/npm-cli.js');
