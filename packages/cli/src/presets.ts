@@ -20,6 +20,9 @@ export async function applyPreset(root: string, preset: ProjectPreset, displayNa
     .replace(/^import coreHooks from '@bedrock-core\/ui\/eslint';\r?\n/m, '')
     .replace(/^\s*coreHooks\.configs\.recommended,\r?\n/m, ''));
   delete pkg.devDependencies['eslint-plugin-react-hooks'];
+  delete pkg.devDependencies['@types/node'];
+  delete pkg.devDependencies['@types/picomatch'];
+  await fs.remove(path.join(root, 'tsconfig.build.json'));
 
   for (const directory of ['packs/RP/guides', 'packs/RP/texts', 'packs/RP/ui', 'packs/BP/blocks', 'packs/BP/entities', 'packs/BP/loot_tables']) {
     await fs.remove(path.join(root, directory));
@@ -66,6 +69,7 @@ export async function applyPreset(root: string, preset: ProjectPreset, displayNa
     await fs.writeJson(file, manifest, { spaces: 2 });
     await fs.writeJson(path.join(root, 'tsconfig.json'), { compilerOptions: { noEmit: true }, include: ['.bedrock-core/generated/**/*.d.ts'] }, { spaces: 2 });
   } else {
+    pkg.scripts.typecheck = 'node node_modules/typescript-native/bin/tsc --noEmit';
     await fs.remove(path.join(root, 'packs/RP'));
     await fs.remove(path.join(root, 'packs/BP/scripts/settings.ts'));
 

@@ -79,7 +79,7 @@ export function syncCliTemplate(root = repository, uiRoot = resolve(root, '../ui
   pkg.devDependencies['@bedrock-core/bds-runner'] = hasHostedSchema ? runnerVersion : '^' + runnerVersion;
 
   if (hasHostedSchema) {
-    runnerConfig.$schema = `https://bedrock-core.drav.dev/schemas/bds-runner/${runnerVersion}/config.schema.json`;
+    runnerConfig.$schema = `https://cdn.jsdelivr.net/npm/@bedrock-core/bds-runner@${runnerVersion}/schemas/config.schema.json`;
   } else {
     delete runnerConfig.$schema;
   }

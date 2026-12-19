@@ -78,6 +78,9 @@ for (const preset of ['script', 'resource']) {
     const pkg = await JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'));
 
     assert.equal(pkg.devDependencies['eslint-plugin-react-hooks'], undefined);
+    assert.equal(pkg.devDependencies['@types/node'], undefined);
+    assert.equal(pkg.devDependencies['@types/picomatch'], undefined);
+    await assert.rejects(access(path.join(root, 'tsconfig.build.json')), { code: 'ENOENT' });
     assert.doesNotMatch(await readFile(path.join(root, 'eslint.config.mjs'), 'utf8'), /@bedrock-core\/ui\/eslint/);
     await assert.rejects(access(path.join(root, 'eslint.base.mjs')));
     await assert.rejects(access(path.join(root, 'packs/BP/ui')));
@@ -101,7 +104,7 @@ for (const preset of ['script', 'resource']) {
 
     if (preset === 'script') {
       assert.equal(pkg.scripts.typecheck, 'node node_modules/typescript-native/bin/tsc --noEmit');
-      assert.equal(pkg.devDependencies['typescript-native'], 'npm:typescript@7.1.0-beta');
+      assert.equal(pkg.devDependencies['typescript-native'], 'npm:typescript@7.1.2');
       assert.match(await readFile(path.join(result.packOutputs.behaviorPack, 'scripts/main.js'), 'utf8'), /Human Name/);
       const tested = await build({ config: path.join(root, 'config.mts'), profile: 'build-test' });
       const manifest = JSON.parse(await readFile(path.join(tested.packOutputs.behaviorPack, 'manifest.json'), 'utf8'));
@@ -141,6 +144,29 @@ for (const preset of ['script', 'resource']) {
     assert.ok(!manifest.dependencies?.some(dependency => dependency.module_name === '@minecraft/server-gametest'));
   });
 }
+
+test('full starter checks Node tooling separately from game scripts', async (t) => {
+  const root = await scaffold(t);
+  const read = async file => JSON.parse(await readFile(path.join(root, file), 'utf8'));
+  const pkg = await read('package.json');
+  const game = await read('tsconfig.json');
+  const build = await read('tsconfig.build.json');
+
+  assert.ok(pkg.devDependencies['@types/node']);
+  assert.ok(pkg.devDependencies['@types/picomatch']);
+  assert.equal(pkg.devDependencies['typescript-native'], 'npm:typescript@7.1.2');
+  assert.match(pkg.scripts.typecheck, /-p tsconfig\.build\.json/);
+  assert.deepEqual(game.compilerOptions.types, []);
+  assert.deepEqual(build.compilerOptions.types, ['node']);
+  assert.ok(build.files.includes('config.mts'));
+
+  for (const dir of ['blocks', 'entities', 'loot_tables']) {
+    const pattern = 'packs/BP/' + dir + '/**/*';
+
+    assert.ok(build.include.includes(pattern));
+    assert.ok(!game.include.includes(pattern));
+  }
+});
 
 test('full starter connects the pack plugins, screens and test manifest', async (t) => {
   const root = await scaffold(t);

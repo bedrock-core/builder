@@ -86,7 +86,7 @@ test('template synchronization follows each owning package and keeps Navigation 
   assert.equal(stable.dependencies['@bedrock-core/ui'], '0.13.2');
   assert.equal(stable.devDependencies['@bedrock-core/bds-runner'], '1.0.0');
   assert.deepEqual(JSON.parse(readFileSync(path.join(directory, runnerConfigFile), 'utf8')), {
-    ...runnerConfig, $schema: 'https://bedrock-core.drav.dev/schemas/bds-runner/1.0.0/config.schema.json',
+    ...runnerConfig, $schema: 'https://cdn.jsdelivr.net/npm/@bedrock-core/bds-runner@1.0.0/schemas/config.schema.json',
   });
 
   for (const name of ['manifest.json', 'manifest.test.json']) {

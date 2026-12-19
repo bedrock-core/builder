@@ -127,9 +127,9 @@ async function copyTemplate(
   await fs.copy(templateDir, targetDir, {
     filter: (src) => {
       // Skip node_modules and build artifacts if they exist in template
-      const relativePath = path.relative(templateDir, src);
+      const parts = path.relative(templateDir, src).split(path.sep);
 
-      return !relativePath.includes('node_modules') && !relativePath.includes('build');
+      return !parts.includes('node_modules') && !parts.includes('build');
     },
   });
 
