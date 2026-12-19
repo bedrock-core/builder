@@ -13,6 +13,7 @@ import { jsonExtension, jsonOutputPath } from './json.ts';
 import type { ModuleEmission, ModuleTransforms, RegisteredModuleRule } from './module-transforms.ts';
 import type { Pack, ScriptEntry } from './native.ts';
 import { native } from './native.ts';
+import { minecraftModule } from './minecraft.ts';
 
 type Evaluation = Awaited<ReturnType<FileContext['evaluate']>>;
 
@@ -202,7 +203,7 @@ export class Compiler {
   }
 
   async evaluateModule(pack: Pack, file: FileRef, options: ModuleEvaluationOptions = {}, requested?: InputTrace, emit?: (emissions: ModuleEmission[]) => void) {
-    const key = JSON.stringify([pack.id, file.absolutePath, options.entryCode, options.sourceOverrides, options.moduleGraph, options.inject, options.tsconfig, options.aliases, options.fallbackModules, options.generatedImports]);
+    const key = JSON.stringify([pack.id, file.absolutePath, options.entryCode, options.sourceOverrides, options.moduleGraph, options.inject, options.tsconfig, options.aliases, options.fallbackModules, options.generatedImports, options.minecraft]);
     let work = this.#evaluations.get(key);
 
     if (!work) {
@@ -235,7 +236,7 @@ export class Compiler {
     const transforms = this.#modules.identity(pack, rules);
     const { value, trace, status } = await this.#cache.run(
       ['build-time', VERSION, this.#project, pack.id, file.absolutePath, [...this.#nativeModules],
-        tsconfig, options.entryCode, options.sourceOverrides, options.moduleGraph, options.inject, options.aliases, options.fallbackModules, options.generatedImports, transforms],
+        tsconfig, options.entryCode, options.sourceOverrides, options.moduleGraph, options.inject, options.aliases, options.fallbackModules, options.generatedImports, options.minecraft, transforms],
       !hooks.length && this.#modules.reusable(rules),
       trace => this.#compileTemplate(pack, file, tsconfig, options, hooks, rules, trace),
     );
@@ -261,6 +262,11 @@ export class Compiler {
     const nativeModules = this.#nativeModules;
     const virtualEntry = '\0bedrock-core-builder:evaluation-entry';
     const overrides = new Map(Object.entries(options.sourceOverrides ?? {}).map(([file, text]) => [sourceKey(file), text]));
+    const minecraftPrefix = '\0bedrock-core-builder:minecraft:';
+    const minecraft = new Map<string, Promise<Awaited<ReturnType<typeof minecraftModule>>>>();
+    const aliases = Object.fromEntries(Object.entries(options.aliases ?? {}).filter(([name]) =>
+      !options.minecraft || !nativeModules.has(name) || !name.startsWith('@minecraft/')));
+    const project = this.#project;
     const modules: Record<string, EvaluatedModule> | undefined = options.moduleGraph ? Object.create(null) : undefined;
     const inputs = new Set<string>();
     const emissions: ModuleEmission[] = [];
@@ -272,7 +278,7 @@ export class Compiler {
       onLog: this.#log(trace),
       input: options.entryCode === undefined ? file.absolutePath : virtualEntry,
       platform: 'node',
-      resolve: { alias: options.aliases, extensions },
+      resolve: { alias: aliases, extensions },
       transform: { inject: options.inject },
       plugins: [...hostPlugins({
         name: 'bedrock-core-builder:build-time-imports',
@@ -299,6 +305,18 @@ export class Compiler {
         async load(id) {
           if (id === virtualEntry) {
             return options.entryCode;
+          }
+
+          if (id.startsWith(minecraftPrefix)) {
+            const generated = await minecraft.get(id);
+
+            if (!generated) {
+              this.error('Unknown generated Minecraft module: ' + id);
+            }
+
+            inputs.add(generated.declaration);
+
+            return { code: generated.code, moduleType: 'ts' };
           }
 
           if (!isAbsolute(id)) {
@@ -328,6 +346,16 @@ export class Compiler {
 
           if (nativeModules.has(source)) {
             const alias = options.aliases?.[source];
+
+            if (options.minecraft && source.startsWith('@minecraft/')) {
+              const id = minecraftPrefix + source;
+
+              if (!minecraft.has(id)) {
+                minecraft.set(id, minecraftModule(source, file.absolutePath, project, trace, alias));
+              }
+
+              return id;
+            }
 
             if (alias && isAbsolute(alias)) {
               return alias;

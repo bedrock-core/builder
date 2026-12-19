@@ -654,7 +654,25 @@ export async function build(options: BuildOptions = {}, host?: BuildHost) {
               return artifact && JSON.parse(artifact.code);
             },
             evaluate: (file, options) => compiler.evaluate(pack, input(file.path), options?.export, trace, capture),
-            evaluateModule: (file, options) => compiler.evaluateModule(pack, input(file.path), options, trace, capture),
+            evaluateModule(file, options) {
+              const owner = options?.pack ? byId.get(options.pack.id) : pack;
+
+              if (!owner || (owner !== pack && !owner.dependencies.includes(pack.id) && !pack.dependencies.includes(owner.id))) {
+                throw new Error('evaluateModule requires the current pack or a directly linked pack');
+              }
+
+              if (owner === pack) {
+                return compiler.evaluateModule(pack, input(file.path), options, trace, capture);
+              }
+
+              const linked = sources.get(sourceKey(join(owner.root, file.path)));
+
+              if (!linked || linked.pack !== owner) {
+                throw new Error('Unknown file in ' + owner.id + ': ' + file.path);
+              }
+
+              return compiler.evaluateModule(owner, linked.file, options, trace, capture);
+            },
             findCalls: options => discovery.find(pack, options, trace),
           };
         }

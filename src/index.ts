@@ -136,6 +136,10 @@ export interface FileContext {
 }
 
 export interface ModuleEvaluationOptions {
+  /** Evaluate an authored module in a directly linked pack's context. */
+  pack?: PackInfo;
+  /** Supply build-time exports from the installed Minecraft API declarations. */
+  minecraft?: boolean;
   /** Evaluate a generated entry using this source file as its anchor. */
   entryCode?: string;
   /** Substitute source text for selected absolute paths during this evaluation. */
