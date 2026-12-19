@@ -1,5 +1,11 @@
 # @bedrock-core/builder
 
+## 1.0.0
+
+### Patch Changes
+
+- fd3a47a: Evaluate modules in linked packs and generate build-time Minecraft exports from the installed API declarations, including exact enum and constant values and controlled runtime stubs.
+
 ## 1.0.0-beta.1
 
 - Call `defineConfig` once in a JavaScript or TypeScript module with no exports. Each profile declares pack inputs, outputs, scripts and imported plugins. Build and watch pack manifests and cache unchanged outputs.
